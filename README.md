@@ -32,6 +32,20 @@ A new booking holds the time as *Awaiting deposit*. When the e-Transfer arrives 
 
 The script emails you when a deposit needs a look: no booking number, too little money, or a cancelled booking.
 
+### If the calendar shows an error
+
+The red message ends with a short code when the site cannot reach the database. After changing a value in Vercel, redeploy before trying again.
+
+| Code | Meaning |
+| --- | --- |
+| `firebase_key_unreadable` | `FIREBASE_SERVICE_ACCOUNT` is incomplete. Paste the whole key file again, from `{` to `}`. |
+| `firebase_key_wrong_file` | That is not the service account key file. |
+| `firebase_key_wrong_project` | The key belongs to another Firebase project. |
+| `firebase_key_damaged` | The private key inside the file was changed. Paste it again. |
+| `database_7` | The key has no permission to use Firestore. |
+| `database_16` | Google refused the key. Generate a new one. |
+| `server_error` or `http_500` | Something else. Check the deployment's Logs in Vercel. |
+
 ## Where things are
 
 | What | Where |

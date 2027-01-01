@@ -122,12 +122,15 @@ export const translations = {
       mins: 'mins',
       payTitle: (amount: string) => `Send your ${amount} deposit by Interac e-Transfer`,
       paySteps: [
-        'Press the button below to hold your time.',
-        'We show you where to send the e-Transfer and your booking number.',
-        'Once Nash receives it, your appointment is confirmed.',
+        'Press the button below. Your time is held right away.',
+        'We show you the e-Transfer email and your booking number.',
+        'In your banking app or website, choose Interac e-Transfer and send the deposit to that email.',
+        'Write your booking number in the message, so we know the deposit is yours.',
+        'Once we receive it, your appointment is confirmed and you can see the studio address under "Manage existing appointment".',
       ],
       payTo: 'Send the e-Transfer to',
       payMessage: 'Write this booking number in the message',
+      payHow: 'To pay: open your banking app or website, choose Interac e-Transfer, and send the exact amount to the email above with your booking number in the message.',
       payAfter: 'Your time is held while we wait for your deposit, and may be released if it does not arrive. Use "Manage existing appointment" to see these details again, and the studio address once your deposit is received.',
       timeHeld: 'Your Time Is Held!',
       awaitingDeposit: 'AWAITING DEPOSIT',
@@ -187,6 +190,10 @@ export const translations = {
         'Everything you need to know about our hypoallergenic materials, retention pacing, and professional eyelash care hygiene.',
       tip: 'Tips: Use oil-free cosmetics. Brush lashes only when dry. Never pull extensions out manually.',
       items: [
+        {
+          question: 'How do I pay my deposit?',
+          answer: 'Book your time on this website first. We then show you an email address and a booking number. In your banking app or website, send the deposit to that email by Interac e-Transfer, and write your booking number in the message. Once we receive it, your appointment is confirmed and you can see the studio address under "Manage existing appointment". The deposit comes off your total, and you pay the rest at the studio.',
+        },
         {
           question: 'How should I prepare for my lash appointment?',
           answer:
@@ -419,12 +426,15 @@ export const translations = {
       mins: 'min',
       payTitle: (amount: string) => `Envoyez votre dépôt de ${amount} par virement Interac`,
       paySteps: [
-        'Appuyez sur le bouton ci-dessous pour réserver votre créneau.',
-        'Nous vous indiquons où envoyer le virement et votre numéro de réservation.',
-        'Dès que Nash le reçoit, votre rendez-vous est confirmé.',
+        'Appuyez sur le bouton ci-dessous. Votre créneau est réservé tout de suite.',
+        'Nous vous indiquons le courriel pour le virement et votre numéro de réservation.',
+        'Dans l\'application ou le site de votre banque, choisissez Virement Interac et envoyez le dépôt à ce courriel.',
+        'Inscrivez votre numéro de réservation dans le message, pour que nous sachions que le dépôt vient de vous.',
+        'Dès que nous le recevons, votre rendez-vous est confirmé et l\'adresse du studio apparaît sous « Gérer un rendez-vous existant ».',
       ],
       payTo: 'Envoyez le virement à',
       payMessage: 'Inscrivez ce numéro de réservation dans le message',
+      payHow: 'Pour payer : ouvrez l\'application ou le site de votre banque, choisissez Virement Interac et envoyez le montant exact au courriel ci-dessus, avec votre numéro de réservation dans le message.',
       payAfter: 'Votre créneau est réservé en attendant votre dépôt et pourrait être libéré si nous ne le recevons pas. Utilisez « Gérer un rendez-vous existant » pour revoir ces détails, et l\'adresse du studio une fois le dépôt reçu.',
       timeHeld: 'Votre créneau est réservé!',
       awaitingDeposit: 'DÉPÔT EN ATTENTE',
@@ -482,6 +492,10 @@ export const translations = {
         'Tout ce que vous devez savoir sur nos matériaux hypoallergéniques, le rythme de rétention et l\'hygiène professionnelle.',
       tip: 'Conseils : Utilisez des cosmétiques sans huile. Brossez les cils uniquement lorsqu\'ils sont secs. Ne tirez jamais sur les extensions manuellement.',
       items: [
+        {
+          question: 'Comment payer mon dépôt?',
+          answer: 'Réservez d\'abord votre créneau sur ce site. Nous vous indiquons ensuite un courriel et un numéro de réservation. Dans l\'application ou le site de votre banque, envoyez le dépôt à ce courriel par virement Interac et inscrivez votre numéro de réservation dans le message. Dès que nous le recevons, votre rendez-vous est confirmé et l\'adresse du studio apparaît sous « Gérer un rendez-vous existant ». Le dépôt est déduit de votre total, et vous payez le reste au studio.',
+        },
         {
           question: 'Comment me préparer pour mon rendez-vous cils?',
           answer:

@@ -854,6 +854,7 @@ export default function BookingForm({
                     <dd className="font-bold select-all">{confirmedBooking.id}</dd>
                   </div>
                 </dl>
+                <p className="text-xs leading-relaxed">{b.payHow}</p>
                 <p className="text-xs leading-relaxed text-stone-500">{b.payAfter}</p>
               </div>
             )}

@@ -3,233 +3,93 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Sparkles, Shield, Bookmark, Instagram, Phone, Clock, MapPin, Star, Heart, CheckCircle2, ShoppingBag, Plus, Minus, Check } from 'lucide-react';
-import Header from './components/Header';
+import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { Elements } from '@stripe/react-stripe-js';
+import { loadStripe } from '@stripe/stripe-js';
+import { Check, CheckCircle2, Clock, Instagram, MapPin, Sparkles } from 'lucide-react';
+import { DEFAULT_SETTINGS, type Busy, type Settings } from '../shared/schedule.js';
+import { api, errorCode } from './api';
+import BeautyFaqs from './components/BeautyFaqs';
 import BookingForm from './components/BookingForm';
 import ClientReviews from './components/ClientReviews';
-import BeautyFaqs from './components/BeautyFaqs';
-import CartDrawer from './components/CartDrawer';
+import Gallery, { INSTAGRAM_URL } from './components/Gallery';
+import Header from './components/Header';
 import ManageAppointment from './components/ManageAppointment';
-import AdminLogin from './components/AdminLogin';
-import AdminDashboard from './components/AdminDashboard';
-import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { auth, db } from './firebase';
+import Policies from './components/Policies';
+import ServicesMenu from './components/ServicesMenu';
 import { LASH_PRODUCTS } from './data';
-import { CartItem, Appointment, LashProduct } from './types';
+import { hoursLines, showMoney } from './format';
 import { useLanguage } from './i18n/LanguageContext';
-import { loadStripe } from '@stripe/stripe-js';
-import { Elements } from '@stripe/react-stripe-js';
-import { collection, onSnapshot } from 'firebase/firestore';
+import { Appointment, LashProduct } from './types';
+import cleanKitImg from './assets/images/lash_clean_kit_new.webp';
+
+const AdminPanel = lazy(() => import('./components/AdminPanel'));
 
 const stripePromise = loadStripe(import.meta.env.VITE_STRIPE_PUBLIC_KEY || 'pk_test_51TjYXnFFMH7EPKQBot9zi26TvXBIKyMgF5evieyd2F5jmbef6Gqxm04T7LXOLvLaklJ20R5MatNVPDHsUBDAPHwG00p5xcM5lG');
 
-import heroImg from './assets/images/lash_hero_banner_1781406354819.jpg';
-import cleanKitImg from './assets/images/lash_clean_kit_new.png';
-import cleanKitCarousel1 from './assets/images/lash_clean_kit_carousel_1.jpg';
-import cleanKitCarousel2 from './assets/images/lash_clean_kit_carousel_2.jpg';
-import lashClient1 from './assets/images/lash_client_1.jpg';
-import lashClient2 from './assets/images/lash_client_2.jpg';
-import lashClient3 from './assets/images/lash_client_3.jpg';
-import lashClient4 from './assets/images/lash_client_4.jpg';
-import lashClient5 from './assets/images/lash_client_5.jpg';
+const CLEAN_KIT_PRICE = 20;
 
-const HERO_IMAGES = [cleanKitCarousel1, cleanKitCarousel2, lashClient1, lashClient2, lashClient3, lashClient4, lashClient5];
-
-const HERO_IMAGE = heroImg;
-
-const CLEAN_KIT_PRODUCT: LashProduct = {
-  id: 'lash_clean_kit',
-  name: 'Lash Cleaning Package',
-  price: 20,
-  type: 'Lash Care' as any,
-  description: 'Expertly formulated to eliminate make-up residues, oils, and environmental build-up while extending extension retention up to 4+ weeks.',
-  benefits: [
-    'Deep cleansing bubble wash (60ml foaming bottle)',
-    'Ultra-soft customized antimicrobial washing brush',
-    'Two long-retention extension lash spoolies',
-    'Elegant protective travel protection pouch'
-  ],
-  fullDescription: 'Keep your lashes stunning, sanitized, and perfectly separated! NashGlam’s custom formulated oil-free bubble wash removes debris without weakening the ultra-fine extension medical bonds, locking in your retention.',
-  curlOptions: ['Fragrance-Free Pure', 'Calming Lavender', 'Elegant Rosewater'],
-  lengthOptions: ['Champagne Gold Brush', 'Midnight Obsidian Brush', 'Rose Gold Brush'],
-  thickness: 'pH-Balanced',
-  durationMin: 0,
-  image: cleanKitImg,
-};
+const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
 
 export default function App() {
-  const { t } = useLanguage();
+  const { t, lang } = useLanguage();
   const hero = t.hero;
   const cat = t.catalog;
   const foot = t.footer;
 
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
-  const [appointments, setAppointments] = useState<Appointment[]>([]);
-
-  React.useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'appointments'), (snapshot) => {
-      const apps = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Appointment));
-      setAppointments(apps);
-    });
-    return () => unsub();
-  }, []);
-  const [lastConfirmedAppointment, setLastConfirmedAppointment] = useState<Appointment | null>(null);
-  const [isCartOpen, setIsCartOpen] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(true);
-  const [currentHeroImageIndex, setCurrentHeroImageIndex] = React.useState(0);
-  
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDarkMode);
+  }, [isDarkMode]);
+
+  // Opening hours and taken times
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [busy, setBusy] = useState<Busy[] | null>(null);
+  const [availabilityCode, setAvailabilityCode] = useState<string | null>(null);
+  const loadAvailability = useCallback(async () => {
+    try {
+      const data = await api.availability();
+      setSettings(data.settings);
+      setBusy(data.busy);
+      setAvailabilityCode(null);
+    } catch (err) {
+      setAvailabilityCode(errorCode(err));
+    }
+  }, []);
+  useEffect(() => {
+    loadAvailability();
+  }, [loadAvailability]);
+
+  const [selectedBookingProduct, setSelectedBookingProduct] = useState<LashProduct | null>(null);
   const [isManagingAppointment, setIsManagingAppointment] = useState(false);
   const [reschedulingAppointment, setReschedulingAppointment] = useState<Appointment | null>(null);
 
-  const [adminUser, setAdminUser] = useState<FirebaseUser | null>(null);
-  const [isAdminLoginOpen, setIsAdminLoginOpen] = useState(false);
-  const [showAdminDashboard, setShowAdminDashboard] = useState(false);
+  const handleBookService = (serviceId: string) => {
+    setSelectedBookingProduct(LASH_PRODUCTS.find((p) => p.id === serviceId) ?? null);
+    setIsManagingAppointment(false);
+    scrollTo('booking');
+  };
+
+  // The owner opens the admin area at /#admin, or by clicking the copyright line 3 times.
+  const [showAdmin, setShowAdmin] = useState(() => window.location.hash === '#admin');
   const [adminClicks, setAdminClicks] = useState(0);
-
-  React.useEffect(() => {
-    if (adminClicks > 0) {
-      const timer = setTimeout(() => setAdminClicks(0), 1000);
-      return () => clearTimeout(timer);
+  useEffect(() => {
+    const onHash = () => window.location.hash === '#admin' && setShowAdmin(true);
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  useEffect(() => {
+    if (adminClicks >= 3) {
+      setShowAdmin((s) => !s);
+      setAdminClicks(0);
     }
+    if (!adminClicks) return;
+    const timer = setTimeout(() => setAdminClicks(0), 1000);
+    return () => clearTimeout(timer);
   }, [adminClicks]);
-
-  const handleCopyrightClick = () => {
-    setAdminClicks((prev) => {
-      const next = prev + 1;
-      if (next >= 3) {
-        if (adminUser) setShowAdminDashboard((s) => !s);
-        else setIsAdminLoginOpen(true);
-        return 0;
-      }
-      return next;
-    });
-  };
-
-  React.useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      setAdminUser(user);
-      if (user) {
-        setShowAdminDashboard(true);
-      } else {
-        setShowAdminDashboard(false);
-      }
-    });
-    return () => unsubscribe();
-  }, []);
-
-  React.useEffect(() => {
-    const interval = setInterval(() => {
-      setCurrentHeroImageIndex((prev) => (prev + 1) % HERO_IMAGES.length);
-    }, 3500);
-    return () => clearInterval(interval);
-  }, []);
-  
-  // Set pre-filled product on booking scheduler
-  const [selectedBookingProduct, setSelectedBookingProduct] = useState<LashProduct | null>(LASH_PRODUCTS[0]);
-
-  // Lash cleaning package state
-  const [selectedScent, setSelectedScent] = useState('Fragrance-Free Pure');
-  const [selectedBrush, setSelectedBrush] = useState('Champagne Gold Brush');
-  const [cleanKitQty, setCleanKitQty] = useState(1);
-  const [showCleanKitAdded, setShowCleanKitAdded] = useState(false);
-
-  const handleAddCleanKitToCart = () => {
-    const itemId = `${CLEAN_KIT_PRODUCT.id}-${selectedScent}-${selectedBrush}`;
-    setCartItems((prevItems) => {
-      const existing = prevItems.find((item) => item.id === itemId);
-      if (existing) {
-        return prevItems.map((item) =>
-          item.id === itemId ? { ...item, quantity: item.quantity + cleanKitQty } : item
-        );
-      }
-      return [
-        ...prevItems,
-        {
-          id: itemId,
-          product: CLEAN_KIT_PRODUCT,
-          selectedCurl: selectedScent,
-          selectedLength: selectedBrush,
-          quantity: cleanKitQty,
-        },
-      ];
-    });
-
-    setShowCleanKitAdded(true);
-    setTimeout(() => {
-      setShowCleanKitAdded(false);
-    }, 2000);
-  };
-
-  // Handle scrolling to section anchor tags
-  const handleScrollTo = (elementId: string) => {
-    const el = document.getElementById(elementId);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
-
-  // ADD PRODUCT/SET TO SHOPPING BAG
-  const handleAddToCart = (product: LashProduct, curl: string, length: string) => {
-    const itemId = `${product.id}-${curl}-${length}`;
-    
-    setCartItems((prevItems) => {
-      const existing = prevItems.find((item) => item.id === itemId);
-      if (existing) {
-        return prevItems.map((item) =>
-          item.id === itemId ? { ...item, quantity: item.quantity + 1 } : item
-        );
-      }
-      return [
-        ...prevItems,
-        {
-          id: itemId,
-          product,
-          selectedCurl: curl,
-          selectedLength: length,
-          quantity: 1,
-        },
-      ];
-    });
-  };
-
-  // UPDATE CART QUANTITY
-  const handleUpdateQuantity = (itemId: string, delta: number) => {
-    setCartItems((prevItems) =>
-      prevItems
-        .map((item) => {
-          if (item.id === itemId) {
-            const nextQty = item.quantity + delta;
-            return { ...item, quantity: nextQty };
-          }
-          return item;
-        })
-        .filter((item) => item.quantity > 0)
-    );
-  };
-
-  const handleRemoveCartItem = (itemId: string) => {
-    setCartItems((prevItems) => prevItems.filter((item) => item.id !== itemId));
-  };
-
-  // BOOK AN APPOINTMENT
-  const handleBookingConfirmed = (appointment: Appointment) => {
-    setLastConfirmedAppointment(appointment);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleRemoveAppointment = (appId: string) => {
-    setAppointments((prev) => {
-      const updated = prev.filter((app) => app.id !== appId);
-      localStorage.setItem('nashglam_appointments', JSON.stringify(updated));
-      return updated;
-    });
-  };
-
-  const handleBookFromCatalog = (product: LashProduct) => {
-    setSelectedBookingProduct(product);
-    handleScrollTo('booking');
+  const closeAdmin = () => {
+    setShowAdmin(false);
+    if (window.location.hash === '#admin') history.replaceState(null, '', window.location.pathname);
   };
 
   return (
@@ -238,28 +98,25 @@ export default function App() {
     }`}>
       
       {/* 1. BRAND HEADER */}
-      <Header
-        cartItemCount={cartItems.reduce((sum, i) => sum + i.quantity, 0)}
-        onOpenCart={() => setIsCartOpen(true)}
-        onScrollTo={(id) => {
-          setShowAdminDashboard(false);
-          const el = document.getElementById(id);
-          if (el) el.scrollIntoView({ behavior: 'smooth' });
-        }}
-        bookedAppointmentsCount={appointments.length}
-        isDarkMode={isDarkMode}
-        onToggleDarkMode={() => setIsDarkMode(!isDarkMode)}
-        confirmedAppointment={lastConfirmedAppointment}
-        onClearConfirmed={() => setLastConfirmedAppointment(null)}
-      />
+      <Header onScrollTo={scrollTo} isDarkMode={isDarkMode} onToggleDarkMode={() => setIsDarkMode(!isDarkMode)} />
 
       <main className={`flex-1 ${isDarkMode ? 'bg-stone-900 text-stone-100' : 'bg-stone-50 text-stone-900'}`}>  
+        {showAdmin && (
+          <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+            <Suspense fallback={null}>
+              <AdminPanel isDarkMode={isDarkMode} onClose={closeAdmin} />
+            </Suspense>
+          </section>
+        )}
+
         {/* 2. MAJESTIC HERO SHOWCASE VIEW */}
         <section id="hero" className="relative w-full min-h-[85vh] flex items-center justify-center overflow-hidden bg-stone-950">
           {/* Background Carousel */}
           <div className="absolute inset-0 z-0 flex">
              <video
-               src="/hero_video.mov"
+               src="/hero_video.mp4"
+               poster="/hero_poster.jpg"
+               aria-hidden="true"
                autoPlay
                loop
                muted
@@ -292,13 +149,13 @@ export default function App() {
              {/* Call to Actions */}
              <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-6 w-full sm:w-auto">
                 <button
-                  onClick={() => handleScrollTo('booking')}
+                  onClick={() => scrollTo('booking')}
                   className="w-full sm:w-auto px-10 py-4 rounded-full text-xs font-bold font-sans tracking-widest transition-all cursor-pointer bg-stone-100 text-stone-950 hover:bg-white hover:scale-105 shadow-xl border border-transparent"
                 >
                   {hero.ctaPrimary}
                 </button>
                 <button
-                  onClick={() => handleScrollTo('catalog')}
+                  onClick={() => scrollTo('services')}
                   className="w-full sm:w-auto px-10 py-4 rounded-full text-xs font-bold font-sans tracking-widest transition-all cursor-pointer border border-stone-400 text-stone-100 bg-stone-900/30 backdrop-blur-md hover:bg-stone-800/50 hover:border-stone-300"
                 >
                   {hero.ctaSecondary}
@@ -312,8 +169,18 @@ export default function App() {
           </div>
         </section>
 
+        {/* 3. SERVICES AND PRICES */}
+        <section id="services" className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24">
+          <ServicesMenu isDarkMode={isDarkMode} onBook={handleBookService} />
+        </section>
+
+        {/* 3.5 GALLERY */}
+        <section id="gallery" className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-10">
+          <Gallery isDarkMode={isDarkMode} />
+        </section>
+
         {/* 4. LASH CARE & HYGIENE SHOP (RESETS THE BESPOKE CATALOG AND SELLS CLEANING KIT) */}
-        <section id="catalog" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 space-y-12">
+        <section id="catalog" className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 space-y-12">
              <div className="text-center space-y-2 max-w-xl mx-auto">
              <span className={`text-xs font-mono font-medium tracking-widest uppercase px-3 py-1 rounded-full border ${
               isDarkMode ? 'bg-pink-950/40 border-pink-900/30 text-pink-400' : 'bg-pink-50 border-pink-200/40 text-pink-700'
@@ -337,10 +204,10 @@ export default function App() {
               {/* Product Visual */}
               <div className="relative bg-stone-100 aspect-square md:aspect-auto min-h-[350px]">
                 <img
-                  src={CLEAN_KIT_PRODUCT.image}
-                  alt={CLEAN_KIT_PRODUCT.name}
+                  src={cleanKitImg}
+                  alt={cat.productName}
+                  loading="lazy"
                   className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
                 />
                 
                 <div className="absolute top-4 left-4 bg-pink-600 text-white text-[9px] uppercase font-mono tracking-widest font-bold py-1 px-3 rounded-full shadow-sm">
@@ -364,7 +231,7 @@ export default function App() {
                       </h3>
                     </div>
                     <span className="text-2xl font-serif font-black text-pink-600 block pl-3">
-                      ${CLEAN_KIT_PRODUCT.price}.00
+                      {showMoney(CLEAN_KIT_PRICE, lang)}
                     </span>
                   </div>
 
@@ -400,10 +267,10 @@ export default function App() {
                   }`}>
                     <span className="flex items-center space-x-2">
                       <Sparkles className="w-4 h-4 text-pink-500" />
-                      <span>Available for Purchase In-Studio</span>
+                      <span>{cat.inStudio}</span>
                     </span>
                     <span className="text-[10px] font-mono font-normal normal-case opacity-70">
-                      Add to your appointment during your visit
+                      {cat.inStudioNote}
                     </span>
                   </div>
                 </div>
@@ -415,56 +282,46 @@ export default function App() {
         </section>
 
         {/* 5. SECURE LUXURY ONLINE BOOKING SCHEDULE */}
-        <section id="booking" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 relative">
-          <div className="flex justify-end mb-4 absolute right-4 sm:right-8 top-12 z-10">
-            {!isManagingAppointment && (
-              <button 
-                onClick={() => setIsManagingAppointment(true)} 
-                className="text-xs font-bold tracking-widest text-pink-500 uppercase hover:text-pink-600 transition-colors border-b border-pink-500/30 pb-0.5 cursor-pointer"
-              >
-                Manage Existing Appointment
-              </button>
-            )}
-          </div>
-
+        <section id="booking" className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
           {isManagingAppointment ? (
-            <ManageAppointment 
-              isDarkMode={isDarkMode} 
+            <ManageAppointment
+              isDarkMode={isDarkMode}
               onBackToBooking={() => setIsManagingAppointment(false)}
+              onCancelled={loadAvailability}
               onRescheduleStart={(app) => {
                 setReschedulingAppointment(app);
                 setIsManagingAppointment(false);
               }}
             />
           ) : (
-            <Elements stripe={stripePromise}>
-              <BookingForm
-                selectedProduct={selectedBookingProduct}
-                reschedulingAppointment={reschedulingAppointment}
-                onBookingConfirmed={(app) => {
-                  if (reschedulingAppointment) {
+            <>
+              <div className="flex justify-end mb-4">
+                <button
+                  onClick={() => {
                     setReschedulingAppointment(null);
-                  } else {
-                    handleBookingConfirmed(app);
-                  }
-                }}
-                onCancelReschedule={() => setReschedulingAppointment(null)}
-                onSelectProduct={(p) => setSelectedBookingProduct(p)}
-                isDarkMode={isDarkMode}
-              />
-            </Elements>
+                    setIsManagingAppointment(true);
+                  }}
+                  className="text-xs font-bold tracking-widest text-pink-500 uppercase hover:text-pink-600 transition-colors border-b border-pink-500/30 pb-0.5 cursor-pointer"
+                >
+                  {t.booking.manageLink}
+                </button>
+              </div>
+              <Elements stripe={stripePromise}>
+                <BookingForm
+                  settings={settings}
+                  busy={busy}
+                  availabilityError={availabilityCode && (t.errors[availabilityCode as keyof typeof t.errors] ?? t.errors.server_error)}
+                  onBookingsChanged={loadAvailability}
+                  selectedProduct={selectedBookingProduct}
+                  onSelectProduct={setSelectedBookingProduct}
+                  reschedulingAppointment={reschedulingAppointment}
+                  onRescheduleDone={() => setReschedulingAppointment(null)}
+                  isDarkMode={isDarkMode}
+                />
+              </Elements>
+            </>
           )}
         </section>
-
-        {showAdminDashboard && (
-          <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-            <AdminDashboard 
-              isDarkMode={isDarkMode} 
-              appointments={appointments} 
-              onRemoveAppointment={handleRemoveAppointment} 
-            />
-          </section>
-        )}
 
         {/* 5.5 CLIENT REVIEWS & SUBMISSION FEEDBACK */}
         <section id="reviews" className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 border-t border-b scroll-mt-20 transition-colors ${
@@ -476,6 +333,10 @@ export default function App() {
         {/* 6. FAQS maintainer and guidelines */}
         <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
           <BeautyFaqs isDarkMode={isDarkMode} />
+        </section>
+
+        <section id="policies" className="scroll-mt-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
+          <Policies isDarkMode={isDarkMode} />
         </section>
 
         </main>
@@ -492,14 +353,9 @@ export default function App() {
             <p className="text-xs text-stone-400 font-light leading-relaxed">
               {foot.tagline}
             </p>
-              <div className="flex space-x-3 pt-2 text-stone-400">
-                <a href="https://www.instagram.com/nashglam.lashes/" target="_blank" rel="noopener noreferrer" className="hover:text-pink-500 transition-colors">
-                  <Instagram className="w-4 h-4" />
-                </a>
-                <a href="#booking" className="hover:text-pink-500 transition-colors">
-                  <Bookmark className="w-4 h-4" />
-                </a>
-              </div>
+            <a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 pt-2 text-xs hover:text-pink-500 transition-colors">
+              <Instagram className="w-4 h-4" aria-hidden /> {foot.contact}
+            </a>
           </div>
 
           {/* Location Col */}
@@ -526,11 +382,9 @@ export default function App() {
             <div className="space-y-2 text-xs text-stone-400">
               <div className="flex items-start space-x-2">
                 <Clock className="w-4 h-4 text-pink-500 shrink-0 mt-0.5" />
-                <span>
-                  {foot.hoursText} <br />
-                  {foot.satText} <br />
-                  {foot.sunText}
-                </span>
+                <div>
+                  {hoursLines(settings, lang, foot.closed).map((line) => <div key={line}>{line}</div>)}
+                </div>
               </div>
             </div>
           </div>
@@ -560,40 +414,15 @@ export default function App() {
 
         {/* Sub bottom credits */}
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-12 pt-8 border-t border-stone-800 text-center text-[10px] text-stone-500">
-          <p 
-            onClick={handleCopyrightClick} 
+          <a href="#policies" className="inline-block mb-3 text-xs hover:text-pink-500 transition-colors">{t.policies.title}</a>
+          <p
+            onClick={() => setAdminClicks((n) => n + 1)}
             className="select-none"
           >
             {foot.copyright(new Date().getFullYear())}
           </p>
         </div>
       </footer>
-
-      {/* 8. SHOPPING BAG AND DEPOSIT CART DRAWER */}
-      <AnimatePresence>
-        {isCartOpen && (
-          <CartDrawer
-            isOpen={isCartOpen}
-            onClose={() => setIsCartOpen(false)}
-            cartItems={cartItems}
-            onUpdateQuantity={handleUpdateQuantity}
-            onRemoveItem={handleRemoveCartItem}
-            appointments={appointments}
-            onRemoveAppointment={handleRemoveAppointment}
-            isDarkMode={isDarkMode}
-          />
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {isAdminLoginOpen && (
-          <AdminLogin 
-            onClose={() => setIsAdminLoginOpen(false)} 
-            isDarkMode={isDarkMode} 
-          />
-        )}
-      </AnimatePresence>
-
     </div>
   );
 }

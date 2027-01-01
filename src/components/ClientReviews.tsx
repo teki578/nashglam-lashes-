@@ -1,18 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Star, MessageSquare, BadgeCheck, Send, Quote } from 'lucide-react';
+import { Star, MessageSquare, Send, Quote } from 'lucide-react';
+import { api, errorCode } from '../api';
 import { useLanguage } from '../i18n/LanguageContext';
 
-interface Review {
-  id: string;
-  name: string;
-  rating: number;
-  date: string;
-  text: string;
-  service: string;
-  verified: boolean;
-}
-
-const INITIAL_REVIEWS: Review[] = [];
+import { Review } from '../types';
 
 interface ClientReviewsProps {
   isDarkMode?: boolean;
@@ -29,61 +20,39 @@ export default function ClientReviews({ isDarkMode = false }: ClientReviewsProps
   const [service, setService] = useState('Volume');
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState('');
+  const [sending, setSending] = useState(false);
+  const [website, setWebsite] = useState(''); // hidden from people, catches spam bots
 
   useEffect(() => {
-    const saved = localStorage.getItem('nashglam_reviews_v2');
-    if (saved) {
-      try {
-        let parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          parsed = parsed.filter((r: Review) => !['rev-1', 'rev-2', 'rev-3'].includes(r.id));
-          setReviews(parsed);
-        } else {
-          setReviews(INITIAL_REVIEWS);
-        }
-      } catch (e) {
-        setReviews(INITIAL_REVIEWS);
-      }
-    } else {
-      setReviews(INITIAL_REVIEWS);
-    }
+    api.reviews().then((data) => setReviews(data.reviews)).catch((err) => console.error('Reviews:', err));
   }, []);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setSubmitted(false);
 
     if (!name.trim()) {
       setError(r.errorName);
       return;
     }
-    if (!text.trim() || text.length < 10) {
+    if (text.trim().length < 10) {
       setError(r.errorText);
       return;
     }
 
-    const newReview: Review = {
-      id: `rev-user-${Date.now()}`,
-      name: name.trim(),
-      rating,
-      date: new Date().toLocaleDateString(lang === 'fr' ? 'fr-CA' : 'en-US', { month: 'long', day: 'numeric', year: 'numeric' }),
-      text: text.trim(),
-      service,
-      verified: true,
-    };
-
-    const updated = [newReview, ...reviews];
-    setReviews(updated);
-    localStorage.setItem('nashglam_reviews_v2', JSON.stringify(updated));
-
-    setName('');
-    setText('');
-    setRating(5);
-    setSubmitted(true);
-
-    setTimeout(() => {
-      setSubmitted(false);
-    }, 4500);
+    setSending(true);
+    try {
+      await api.submitReview({ name, rating, text, service, website });
+      setName('');
+      setText('');
+      setRating(5);
+      setSubmitted(true);
+    } catch (err) {
+      setError(t.errors[errorCode(err) as keyof typeof t.errors] ?? t.errors.server_error);
+    } finally {
+      setSending(false);
+    }
   };
 
   const getAverageRating = () => {
@@ -93,7 +62,7 @@ export default function ClientReviews({ isDarkMode = false }: ClientReviewsProps
   };
 
   return (
-    <div id="reviews" className="space-y-12">
+    <div className="space-y-12">
       <div className="text-center space-y-2 max-w-xl mx-auto">
         <span className={`text-xs font-mono font-medium tracking-widest uppercase px-3 py-1 rounded-full border ${
           isDarkMode ? 'bg-pink-950/40 border-pink-900/30 text-pink-400' : 'bg-pink-50 border-pink-200/40 text-pink-700'
@@ -139,6 +108,8 @@ export default function ClientReviews({ isDarkMode = false }: ClientReviewsProps
               </div>
             )}
 
+            <input type="text" name="website" value={website} onChange={(e) => setWebsite(e.target.value)} tabIndex={-1} autoComplete="off" aria-hidden="true" className="absolute -left-[9999px]" />
+
             {/* Name */}
             <div className="space-y-1.5">
               <label className={`text-[10px] font-bold tracking-widest uppercase block ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>
@@ -146,6 +117,8 @@ export default function ClientReviews({ isDarkMode = false }: ClientReviewsProps
               </label>
               <input
                 type="text"
+                maxLength={60}
+                aria-label={r.nameLabel}
                 placeholder={r.namePlaceholder}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -169,7 +142,8 @@ export default function ClientReviews({ isDarkMode = false }: ClientReviewsProps
                     type="button"
                     onClick={() => setRating(starValue)}
                     className="p-1 focus:outline-none transition-transform active:scale-95"
-                    title={`${starValue} Stars`}
+                    aria-label={`${starValue} / 5`}
+                    aria-pressed={starValue === rating}
                   >
                     <Star
                       className={`w-6 h-6 ${
@@ -192,6 +166,7 @@ export default function ClientReviews({ isDarkMode = false }: ClientReviewsProps
                 {r.serviceLabel}
               </label>
               <select
+                aria-label={r.serviceLabel}
                 value={service}
                 onChange={(e) => setService(e.target.value)}
                 className={`w-full border rounded-xl py-3 px-3 text-xs font-medium focus:ring-1 focus:ring-pink-500 outline-none transition-all ${
@@ -215,6 +190,8 @@ export default function ClientReviews({ isDarkMode = false }: ClientReviewsProps
               </label>
               <textarea
                 rows={4}
+                maxLength={1000}
+                aria-label={r.reviewLabel}
                 placeholder={r.reviewPlaceholder}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
@@ -228,10 +205,11 @@ export default function ClientReviews({ isDarkMode = false }: ClientReviewsProps
 
             <button
               type="submit"
-              className="w-full py-3.5 bg-stone-900 hover:bg-pink-600 text-[#f5f5f4] hover:text-stone-50 rounded-xl text-xs font-bold tracking-widest transition-all shadow-sm cursor-pointer flex items-center justify-center space-x-2"
+              disabled={sending}
+              className="w-full py-3.5 bg-pink-600 hover:bg-pink-700 text-white disabled:opacity-50 rounded-xl text-xs font-bold tracking-widest transition-all shadow-sm cursor-pointer flex items-center justify-center space-x-2"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>{r.publish}</span>
+              <span>{sending ? r.sending : r.publish}</span>
             </button>
           </form>
         </div>
@@ -240,7 +218,9 @@ export default function ClientReviews({ isDarkMode = false }: ClientReviewsProps
         <div className="lg:col-span-7 space-y-6">
           
           {/* Community Score */}
-          <div className={`border p-5 rounded-2xl flex items-center justify-between shadow-xs transition-colors ${
+          {reviews.length === 0 ? (
+            <p className={`border border-dashed rounded-2xl p-10 text-center text-sm ${isDarkMode ? 'border-stone-700 text-stone-400' : 'border-stone-300 text-stone-500'}`}>{r.empty}</p>
+          ) : <div className={`border p-5 rounded-2xl flex items-center justify-between shadow-xs transition-colors ${
             isDarkMode ? 'bg-stone-900 border-stone-800' : 'bg-white border-stone-200'
           }`}>
             <div className="space-y-0.5">
@@ -253,11 +233,11 @@ export default function ClientReviews({ isDarkMode = false }: ClientReviewsProps
 
             <div className="flex items-center space-x-1 text-pink-500">
               {[1, 2, 3, 4, 5].map((starNum) => (
-                <Star key={starNum} className="w-5 h-5 fill-pink-500 text-pink-500 shrink-0" />
+                <Star key={starNum} className={`w-5 h-5 shrink-0 ${starNum <= Math.round(Number(getAverageRating())) ? 'fill-pink-500 text-pink-500' : 'text-stone-500'}`} />
               ))}
               <span className={`text-xs font-mono font-bold ml-2 ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>({reviews.length} {r.reviews})</span>
             </div>
-          </div>
+          </div>}
 
           {/* Review list */}
           <div className={`space-y-4 max-h-[580px] overflow-y-auto pr-2 flex flex-col divide-y ${
@@ -269,20 +249,10 @@ export default function ClientReviews({ isDarkMode = false }: ClientReviewsProps
                   <div className="space-y-0.5">
                     <div className="flex items-center space-x-2">
                       <span className={`font-serif text-[15px] font-bold ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>{rev.name}</span>
-                      {rev.verified && (
-                        <span className={`inline-flex items-center space-x-0.5 py-0.5 px-1.5 text-[9px] font-medium font-sans border rounded-md ${
-                          isDarkMode
-                            ? 'bg-emerald-950/40 text-emerald-400 border-emerald-800/40'
-                            : 'bg-emerald-50 text-emerald-800 border-emerald-200/50'
-                        }`}>
-                          <BadgeCheck className="w-3 h-3 text-emerald-600 shrink-0" />
-                          <span>{r.verifiedClient}</span>
-                        </span>
-                      )}
                     </div>
                     <span className="text-[10px] font-mono text-pink-500 font-semibold uppercase">{rev.service}</span>
                   </div>
-                  <span className="text-[10px] font-sans text-stone-400 font-light">{rev.date}</span>
+                  <span className="text-[10px] font-sans text-stone-400 font-light">{new Date(rev.createdAt).toLocaleDateString(lang === 'fr' ? 'fr-CA' : 'en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}</span>
                 </div>
 
                 <div className="flex items-center text-pink-500">

@@ -20,7 +20,6 @@ export default function AdminLogin({ onClose, isDarkMode = false }: AdminLoginPr
     setLoading(true);
     try {
       await signInWithEmailAndPassword(auth, email, password);
-      onClose();
     } catch (err: any) {
       console.error(err);
       // Firebase errors usually have the format "Firebase: Error (auth/...)."

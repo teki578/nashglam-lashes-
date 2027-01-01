@@ -3,468 +3,260 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
-import { doc, updateDoc, setDoc } from 'firebase/firestore';
-import { db } from '../firebase';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Calendar, User, Phone, Mail, Clock, MessageSquare, CheckCircle, Award, Star, ArrowRight, CornerDownRight, ChevronLeft, ChevronRight } from 'lucide-react';
-import { LashProduct, LashArtist, Appointment } from '../types';
-import { LASH_ARTISTS, LASH_PRODUCTS } from '../data';
-import { useLanguage } from '../i18n/LanguageContext';
-import { onSnapshot, collection } from 'firebase/firestore';
-import { AvailabilitySettings } from './AdminDashboard';
+import { Calendar, User, Phone, Mail, Clock, MessageSquare, CheckCircle, Award, ArrowRight, CornerDownRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
+import { quote, WISPY_PRICE } from '../../shared/catalog.js';
+import { getSlots, keyToLabel, labelToKey, MIN_NOTICE_HOURS, parseTime, toUtcMs, type Busy, type Settings } from '../../shared/schedule.js';
+import { api, BookingResult, errorCode } from '../api';
+import { LASH_PRODUCTS } from '../data';
+import { showDate, showMoney, showTime } from '../format';
+import { useLanguage } from '../i18n/LanguageContext';
+import { LashProduct, Appointment } from '../types';
+
+// A deposit that was paid but not yet turned into a booking (for example the
+// connection dropped). Remembered so it is finished, never charged twice.
+const PENDING_KEY = 'nashglam_pending_payment';
+const pendingPayment = {
+  get: () => { try { return localStorage.getItem(PENDING_KEY); } catch { return null; } },
+  set: (id: string) => { try { localStorage.setItem(PENDING_KEY, id); } catch {} },
+  clear: () => { try { localStorage.removeItem(PENDING_KEY); } catch {} },
+};
+// Answers that mean "this payment will never become a booking".
+const FINAL_ERRORS = ['slot_taken_refunded', 'payment_incomplete', 'invalid_payment'];
+
+const toKey = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 interface BookingFormProps {
+  settings: Settings;
+  busy: Busy[] | null; // null while loading
+  availabilityError: string | null;
+  onBookingsChanged: () => void;
   selectedProduct: LashProduct | null;
-  onBookingConfirmed: (appointment: Appointment) => void;
   onSelectProduct: (product: LashProduct | null) => void;
   isDarkMode?: boolean;
   reschedulingAppointment?: Appointment | null;
-  onCancelReschedule?: () => void;
+  onRescheduleDone: () => void;
 }
 
 export default function BookingForm({
+  settings,
+  busy,
+  availabilityError,
+  onBookingsChanged,
   selectedProduct,
-  onBookingConfirmed,
   onSelectProduct,
   isDarkMode = false,
   reschedulingAppointment,
-  onCancelReschedule,
+  onRescheduleDone,
 }: BookingFormProps) {
   const { t, lang } = useLanguage();
   const b = t.booking;
+  const productName = (style: { id: string; name: string }) =>
+    t.services.items[style.id as keyof typeof t.services.items]?.name ?? style.name;
+  const optionLabel = (opt: { id: string; label: string }) =>
+    t.services.optionLabels[opt.id as keyof typeof t.services.optionLabels] ?? opt.label;
 
-  const [activeArtist, setActiveArtist] = useState<LashArtist>(LASH_ARTISTS[0]);
   const [bookingStep, setBookingStep] = useState<'form' | 'deposit'>('form');
   const [formError, setFormError] = useState<string | null>(null);
-  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
-  
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [emailSent, setEmailSent] = useState(false);
+  const paidIntentId = useRef<string | null>(null);
+
   const stripe = useStripe();
   const elements = useElements();
-  
-  // Calendar Month and Selected Day state
-  const getInitialSelectedDate = () => {
-    // Minimum 48h in advance = 2 full calendar days ahead
-    const d = new Date();
-    d.setDate(d.getDate() + 2);
-    const target = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-    if (target.getDay() === 6) { // skip Saturday — not available
-      target.setDate(target.getDate() + 1); // jump to Sunday
-    }
-    return target;
-  };
 
+  const firstBookable = new Date(Date.now() + MIN_NOTICE_HOURS * 60 * 60 * 1000);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-  const [currentYear, setCurrentYear] = useState(() => getInitialSelectedDate().getFullYear());
-  const [currentMonth, setCurrentMonth] = useState(() => getInitialSelectedDate().getMonth());
-  
+  const [currentYear, setCurrentYear] = useState(firstBookable.getFullYear());
+  const [currentMonth, setCurrentMonth] = useState(firstBookable.getMonth());
   const [selectedTimeSlot, setSelectedTimeSlot] = useState<string | null>(null);
-  const [selectedServiceOptionId, setSelectedServiceOptionId] = useState<string | null>(null);
-  const [wantsWispySet, setWantsWispySet] = useState(reschedulingAppointment ? !!reschedulingAppointment.wantsWispySet : false);
-  
-  // Intake Forms state
-  const [name, setName] = useState(reschedulingAppointment ? (reschedulingAppointment.customerName || (reschedulingAppointment as any).clientName || '') : '');
-  const [email, setEmail] = useState(reschedulingAppointment ? (reschedulingAppointment.customerEmail || '') : '');
-  const [phone, setPhone] = useState(reschedulingAppointment ? (reschedulingAppointment.customerPhone || (reschedulingAppointment as any).clientPhone || '') : '');
+  const [selectedServiceOptionId, setSelectedServiceOptionId] = useState<string | null>(reschedulingAppointment?.selectedServiceOption?.id ?? null);
+  const [wantsWispySet, setWantsWispySet] = useState(!!reschedulingAppointment?.wantsWispySet);
+
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
   const [notes, setNotes] = useState('');
 
-  const [availability, setAvailability] = useState<AvailabilitySettings | null>(null);
+  const [confirmedBooking, setConfirmedBooking] = useState<Appointment | null>(null);
+
+  const errorText = (err: unknown) => t.errors[errorCode(err) as keyof typeof t.errors] ?? t.errors.server_error;
 
   useEffect(() => {
-    const unsub = onSnapshot(doc(db, 'settings', 'availability'), (docSnap) => {
-      if (docSnap.exists()) {
-        setAvailability(docSnap.data() as AvailabilitySettings);
-      }
-    });
-    return () => unsub();
-  }, []);
+    setFormError(null);
+  }, [selectedProduct, selectedServiceOptionId, wantsWispySet, selectedDate, name, email, phone]);
 
   useEffect(() => {
-    if (formError) setFormError(null);
-  }, [selectedProduct, selectedServiceOptionId, wantsWispySet, selectedDate, selectedTimeSlot, name, email, phone]);
-
-  useEffect(() => {
-    if (reschedulingAppointment && reschedulingAppointment.style) {
-      onSelectProduct(reschedulingAppointment.style);
-    }
+    if (!reschedulingAppointment) return;
+    onSelectProduct(LASH_PRODUCTS.find((p) => p.id === reschedulingAppointment.style.id) ?? null);
   }, [reschedulingAppointment]);
 
-  // Voucher Success State
-  const [confirmedBooking, setConfirmedBooking] = useState<Appointment | null>(null);
-  
-  // Loaded booked state
-  const [bookedAppointments, setBookedAppointments] = useState<Appointment[]>([]);
+  const showConfirmation = (result: BookingResult) => {
+    setConfirmedBooking(result.appointment);
+    setEmailSent(result.emailSent);
+    onBookingsChanged();
+    document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth' });
+  };
 
+  const finishPaidBooking = async (intentId: string) => {
+    try {
+      const result = await api.confirmBooking(intentId);
+      pendingPayment.clear();
+      paidIntentId.current = null;
+      showConfirmation(result);
+      return true;
+    } catch (err) {
+      if (FINAL_ERRORS.includes(errorCode(err))) {
+        pendingPayment.clear();
+        paidIntentId.current = null;
+        throw err;
+      }
+      return false;
+    }
+  };
+
+  // Finish a booking that was paid for in an earlier visit.
   useEffect(() => {
-    const unsub = onSnapshot(collection(db, 'appointments'), (snapshot) => {
-      const apps = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Appointment));
-      setBookedAppointments(apps);
+    const id = pendingPayment.get();
+    if (!id || reschedulingAppointment) return;
+    paidIntentId.current = id;
+    finishPaidBooking(id).catch((err) => {
+      if (errorCode(err) === 'slot_taken_refunded') setFormError(errorText(err));
     });
-    return () => unsub();
   }, []);
 
-  const getDynamicTimeSlots = (date: Date) => {
-    const day = date.getDay(); // 0=Sun, 6=Sat
-    
-    let slots: { time: string }[] = [];
+  // When moving a booking, its own current time does not count as taken.
+  const busyForMe = useMemo(() => {
+    const list = busy ?? [];
+    if (!reschedulingAppointment) return list;
+    const own = { date: labelToKey(reschedulingAppointment.date), time: reschedulingAppointment.timeSlot };
+    return list.filter((x) => x.date !== own.date || x.time !== own.time);
+  }, [busy, reschedulingAppointment]);
 
-    const yyyy = date.getFullYear();
-    const mm = String(date.getMonth() + 1).padStart(2, '0');
-    const dd = String(date.getDate()).padStart(2, '0');
-    const dateString = `${yyyy}-${mm}-${dd}`;
-    
-    if (availability && availability.blockedDates && availability.blockedDates.includes(dateString)) {
-      return [];
+  const slotsFor = (date: Date) => (busy ? getSlots(toKey(date), settings, busyForMe) : []);
+
+  const openDays = useMemo(() => {
+    const days = new Set<number>();
+    const count = new Date(currentYear, currentMonth + 1, 0).getDate();
+    for (let d = 1; d <= count; d++) {
+      if (slotsFor(new Date(currentYear, currentMonth, d)).some((s) => s.available)) days.add(d);
     }
-    
-    if (availability && availability.weeklyHours) {
-      const daySettings = availability.weeklyHours[day];
-      if (!daySettings || !daySettings.open || !daySettings.start || !daySettings.end) return [];
-      
-      const [startH, startM] = daySettings.start.split(':').map(Number);
-      const [endH, endM] = daySettings.end.split(':').map(Number);
-      
-      let currentMins = startH * 60 + startM;
-      const endMins = endH * 60 + endM;
-      
-      while (currentMins + 30 <= endMins) {
-        const h = Math.floor(currentMins / 60);
-        const m = currentMins % 60;
-        const ampm = h >= 12 ? 'PM' : 'AM';
-        const h12 = h % 12 || 12;
-        slots.push({ time: `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}` });
-        currentMins += 30;
-      }
-    } else {
-      if (day === 6) return [];
-      let currentMins = day === 0 ? 10 * 60 : 9 * 60 + 30;
-      const endMins = day === 0 ? 17 * 60 + 30 : 19 * 60 + 30;
-      while (currentMins <= endMins) {
-        const h = Math.floor(currentMins / 60);
-        const m = currentMins % 60;
-        const ampm = h >= 12 ? 'PM' : 'AM';
-        const h12 = h % 12 || 12;
-        slots.push({ time: `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}` });
-        currentMins += 30;
-      }
-    }
-        
-    const now = new Date();
-    // 48-hour advance booking cutoff
-    const cutoff48h = new Date(now.getTime() + 48 * 60 * 60 * 1000);
-    const cellDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-    
-    return slots.map(slot => {
-      let isAvailable = true;
+    return days;
+  }, [currentYear, currentMonth, settings, busy, busyForMe]);
 
-      // 1. Is this slot within the mandatory 48-hour advance booking window?
-      const [timeStr, modifier] = slot.time.split(' ');
-      let [hoursStr, minutesStr] = timeStr.split(':');
-      let hours = parseInt(hoursStr, 10);
-      const minutes = parseInt(minutesStr, 10);
-      if (modifier === 'PM' && hours < 12) hours += 12;
-      if (modifier === 'AM' && hours === 12) hours = 0;
-      const slotDateTime = new Date(cellDate.getFullYear(), cellDate.getMonth(), cellDate.getDate(), hours, minutes);
-      if (slotDateTime <= cutoff48h) {
-        isAvailable = false;
-      }
-      
-      const slotStartTime = slotDateTime.getTime();
-      const slotEndTime = slotStartTime + 3 * 60 * 60 * 1000; // 3 hours
+  const activeTimeSlots = selectedDate ? slotsFor(selectedDate) : [];
+  const isAtFirstMonth = new Date(currentYear, currentMonth, 1) <= new Date();
 
-      const targetDateStr = date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-      const isOverlapping = bookedAppointments.some((app) => {
-        if (app.date !== targetDateStr) return false;
-        if (app.status === 'cancelled' || app.status === 'no-show') return false;
-        
-        const [appTimeStr, appMod] = app.timeSlot.split(' ');
-        let [appHStr, appMStr] = appTimeStr.split(':');
-        let appH = parseInt(appHStr, 10);
-        let appM = parseInt(appMStr, 10);
-        if (appMod === 'PM' && appH < 12) appH += 12;
-        if (appMod === 'AM' && appH === 12) appH = 0;
-        
-        const appStartTime = new Date(cellDate.getFullYear(), cellDate.getMonth(), cellDate.getDate(), appH, appM).getTime();
-        const appEndTime = appStartTime + 3 * 60 * 60 * 1000;
-        
-        return slotStartTime < appEndTime && slotEndTime > appStartTime;
-      });
-
-      if (isOverlapping) {
-        isAvailable = false;
-      }
-      
-      return {
-        time: slot.time,
-        available: isAvailable
-      };
-    });
+  const chooseDate = (date: Date) => {
+    setSelectedDate(date);
+    setSelectedTimeSlot(slotsFor(date).find((s) => s.available)?.time ?? null);
   };
-
-  const activeTimeSlots = selectedDate ? getDynamicTimeSlots(selectedDate) : [];
 
   const handleManualDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const val = e.target.value;
-    if (!val) return;
-    const [year, month, day] = val.split('-').map(Number);
-    if (year && month && day) {
-      const localDate = new Date(year, month - 1, day);
-      
-      const today = new Date();
-      const todayTrunc = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-      const minBookingDate = new Date(todayTrunc.getTime() + 2 * 24 * 60 * 60 * 1000);
-      
-      if (localDate >= minBookingDate && localDate.getDay() !== 6) {
-         setSelectedDate(localDate);
-         setCurrentYear(localDate.getFullYear());
-         setCurrentMonth(localDate.getMonth());
-         
-         const nextSlots = getDynamicTimeSlots(localDate);
-         const firstAvailable = nextSlots.find(s => s.available);
-         if (firstAvailable) {
-           setSelectedTimeSlot(firstAvailable.time);
-         }
-      } else {
-         alert(lang === 'fr' ? 'Date invalide. Minimum 48h à l\'avance, et fermé le samedi.' : 'Invalid date. Minimum 48h advance notice, and closed on Saturdays.');
-      }
+    const [year, month, day] = e.target.value.split('-').map(Number);
+    if (!year || year < 2000 || !month || !day) return; // still typing
+    const date = new Date(year, month - 1, day);
+    if (!slotsFor(date).some((s) => s.available)) {
+      setFormError(b.invalidDate);
+      return;
     }
+    setCurrentYear(year);
+    setCurrentMonth(month - 1);
+    chooseDate(date);
   };
 
-  const formatDateForInput = (date: Date | null) => {
-    if (!date) return '';
-    const yyyy = date.getFullYear();
-    const mm = String(date.getMonth() + 1).padStart(2, '0');
-    const dd = String(date.getDate()).padStart(2, '0');
-    return `${yyyy}-${mm}-${dd}`;
+  const request = () => ({
+    serviceId: selectedProduct!.id,
+    optionId: selectedServiceOptionId!,
+    wispy: wantsWispySet,
+    date: toKey(selectedDate!),
+    time: selectedTimeSlot!,
+  });
+
+  const handleSlotGone = (err: unknown) => {
+    if (!['slot_unavailable', 'slot_taken_refunded'].includes(errorCode(err))) return;
+    setBookingStep('form');
+    setSelectedTimeSlot(null);
+    onBookingsChanged();
   };
 
   const handleProceedToDeposit = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    if (!selectedDate || !selectedTimeSlot) {
-      setFormError(lang === 'fr' ? 'Veuillez sélectionner une date et une heure.' : 'Please select a date and time.');
-      return;
-    }
-    if (!selectedProduct) {
-      setFormError(b.alertSelectProduct);
-      return;
-    }
-    if (selectedProduct.serviceOptions && !selectedServiceOptionId) {
-      setFormError(lang === 'fr' ? 'Veuillez sélectionner un type de service.' : 'Please select a service type.');
-      return;
-    }
-    if (!name.trim()) {
-      setFormError(b.alertName);
-      return;
-    }
-    if (!email.trim() || !email.includes('@')) {
-      setFormError(b.alertEmail);
-      return;
-    }
-    if (!phone.trim() || phone.replace(/\D/g, '').length < 7) {
-      setFormError(b.alertPhone);
-      return;
-    }
+    if (!selectedProduct) return setFormError(b.alertSelectProduct);
+    if (!selectedServiceOptionId) return setFormError(b.alertService);
+    if (!selectedDate || !activeTimeSlots.some((s) => s.time === selectedTimeSlot && s.available)) return setFormError(b.alertDate);
+    if (reschedulingAppointment) return void handleReschedule(reschedulingAppointment);
 
-    if (reschedulingAppointment) {
-      handleUpdateReschedule();
-      return;
-    }
-
-    const findAvailable = activeTimeSlots.find(s => s.available);
-    if (findAvailable && !activeTimeSlots.some(s => s.time === selectedTimeSlot && s.available)) {
-      setSelectedTimeSlot(findAvailable.time);
-    }
-    
+    if (!name.trim()) return setFormError(b.alertName);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setFormError(b.alertEmail);
+    if (phone.replace(/\D/g, '').length < 7) return setFormError(b.alertPhone);
     setBookingStep('deposit');
+    document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth' });
   };
 
-  const handleUpdateReschedule = async () => {
-    if (!selectedProduct || !selectedDate || !selectedTimeSlot || !reschedulingAppointment) return;
-    const formattedDate = selectedDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-    const activeServiceOption = selectedProduct.serviceOptions?.find(o => o.id === selectedServiceOptionId);
-    
+  const handleReschedule = async (app: Appointment) => {
+    setIsProcessing(true);
     try {
-      await updateDoc(doc(db, 'appointments', reschedulingAppointment.id), {
-        date: formattedDate,
-        timeSlot: selectedTimeSlot,
-        style: selectedProduct,
-        selectedServiceOption: activeServiceOption || null,
-        wantsWispySet: wantsWispySet,
-        customerName: name,
-        customerEmail: email,
-        customerPhone: phone,
-      });
-
-      const updatedApp: Appointment = {
-        ...reschedulingAppointment,
-        date: formattedDate,
-        timeSlot: selectedTimeSlot,
-        style: selectedProduct,
-        selectedServiceOption: activeServiceOption,
-        wantsWispySet: wantsWispySet,
-        customerName: name,
-        customerEmail: email,
-        customerPhone: phone,
-      };
-      setConfirmedBooking(updatedApp);
-      onBookingConfirmed(updatedApp);
+      const result = await api.reschedule({ email: app.customerEmail, phone: app.customerPhone }, app.id, request());
+      onRescheduleDone();
+      showConfirmation(result);
     } catch (err) {
-      console.error('Error rescheduling', err);
-      setFormError('Failed to reschedule. Please try again.');
+      handleSlotGone(err);
+      setFormError(errorText(err));
+    } finally {
+      setIsProcessing(false);
     }
   };
 
   const handleConfirmPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
-    if (!selectedProduct) return;
-    if (!name.trim() || !email.trim() || !phone.trim()) {
-      setFormError(b.alertContactDetails);
-      return;
-    }
-    
-    if (reschedulingAppointment) {
-      handleUpdateReschedule();
-      return;
-    }
-    
-    if (!stripe || !elements) {
-      setFormError('Stripe has not loaded. Please wait a moment and try again.');
-      return;
-    }
-
-    const cardElement = elements.getElement(CardElement);
-    if (!cardElement) {
-      setFormError('Payment form not found.');
-      return;
-    }
-    
-    if (!selectedDate || !selectedTimeSlot) return;
-
-    setIsProcessingPayment(true);
-    setFormError(null);
-
+    setIsProcessing(true);
     try {
-      // 1. Get deposit amount from availability settings or fallback to 25
-      const depositAmount = availability?.depositAmount ?? 25;
+      if (!paidIntentId.current) {
+        const card = elements?.getElement(CardElement);
+        if (!stripe || !card) return setFormError(t.errors.network);
 
-      // 2. Ask backend to create a PaymentIntent
-      const res = await fetch('/api/create-payment-intent', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: depositAmount }),
-      });
-
-      if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        throw new Error(`Network error (${res.status} ${res.statusText}): ${errText}`);
+        const { clientSecret } = await api.startPayment({ ...request(), name, email, phone, notes, lang });
+        const payment = await stripe.confirmCardPayment(clientSecret, {
+          payment_method: { card, billing_details: { name, email, phone } },
+        });
+        // Stripe's own message explains declined cards best.
+        if (payment.error) return setFormError(payment.error.message || t.errors.payment_incomplete);
+        paidIntentId.current = payment.paymentIntent.id;
+        pendingPayment.set(payment.paymentIntent.id);
       }
-
-      const data = await res.json();
-      
-      if (data.error) {
-        throw new Error(data.error);
-      }
-
-      const { clientSecret } = data;
-
-      // 3. Confirm card payment directly with Stripe
-      const paymentResult = await stripe.confirmCardPayment(clientSecret, {
-        payment_method: {
-          card: cardElement as any,
-          billing_details: {
-            name: name,
-            email: email,
-            phone: phone,
-          }
-        }
-      });
-
-      if (paymentResult.error) {
-        throw new Error(paymentResult.error.message || 'Payment failed.');
-      }
-
-      // If successful, create the appointment
-      const formattedDate = selectedDate.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
-      const activeServiceOption = selectedProduct.serviceOptions?.find(o => o.id === selectedServiceOptionId);
-      const finalPrice = (activeServiceOption ? activeServiceOption.price : selectedProduct.price) + (wantsWispySet ? 5 : 0);
-
-      const newAppointment: Appointment = {
-        id: `LASH-${Math.floor(100000 + Math.random() * 90000)}`,
-        style: selectedProduct,
-        selectedServiceOption: activeServiceOption,
-        wantsWispySet: wantsWispySet,
-        artist: activeArtist,
-        date: formattedDate,
-        timeSlot: selectedTimeSlot,
-        customerName: name,
-        customerEmail: email,
-        customerPhone: phone,
-        totalPrice: finalPrice,
-      };
-
-      // Save to Firebase
-      await setDoc(doc(db, 'appointments', newAppointment.id), newAppointment);
-
-      const updated = [...bookedAppointments, newAppointment];
-      setBookedAppointments(updated);
-
-      setConfirmedBooking(newAppointment);
-      onBookingConfirmed(newAppointment);
-      
-      setName('');
-      setEmail('');
-      setPhone('');
-      setNotes('');
-      cardElement.clear();
-
-    } catch (err: any) {
-      console.error(err);
-      setFormError(err.message || 'Payment failed. Please try again.');
+      if (!(await finishPaidBooking(paidIntentId.current))) setFormError(t.errors.paid_not_saved);
+    } catch (err) {
+      handleSlotGone(err);
+      setFormError(errorText(err));
     } finally {
-      setIsProcessingPayment(false);
+      setIsProcessing(false);
     }
   };
 
   const handleResetAppointment = () => {
     setConfirmedBooking(null);
     setBookingStep('form');
+    setSelectedDate(null);
+    setSelectedTimeSlot(null);
+    setSelectedServiceOptionId(null);
+    setWantsWispySet(false);
+    setNotes('');
   };
 
   const handleDownloadICS = () => {
     if (!confirmedBooking) return;
 
-    const parseBookingDateTime = (dateStr: string, timeStr: string): Date => {
-      try {
-        const parsed = new Date(`${dateStr} ${timeStr}`);
-        if (!isNaN(parsed.getTime())) {
-          return parsed;
-        }
-      } catch (e) {
-        console.error(e);
-      }
-      return new Date();
-    };
-
-    const startDate = parseBookingDateTime(confirmedBooking.date, confirmedBooking.timeSlot);
-    const endDate = new Date(startDate.getTime() + (confirmedBooking.style.durationMin || 90) * 60 * 1000);
-
-    const pad = (num: number) => String(num).padStart(2, '0');
-    const formatICSDate = (date: Date) => {
-      const yyyy = date.getFullYear();
-      const mm = pad(date.getMonth() + 1);
-      const dd = pad(date.getDate());
-      const hh = pad(date.getHours());
-      const min = pad(date.getMinutes());
-      const ss = pad(date.getSeconds());
-      return `${yyyy}${mm}${dd}T${hh}${min}${ss}`;
-    };
-
-    const dtStart = formatICSDate(startDate);
-    const dtEnd = formatICSDate(endDate);
-    const dtStamp = formatICSDate(new Date());
+    const formatICSDate = (ms: number) => new Date(ms).toISOString().replace(/[-:]|\.\d{3}/g, '');
+    const start = toUtcMs(labelToKey(confirmedBooking.date), parseTime(confirmedBooking.timeSlot));
+    const dtStart = formatICSDate(start);
+    const dtEnd = formatICSDate(start + (confirmedBooking.style.durationMin || 90) * 60 * 1000);
+    const dtStamp = formatICSDate(Date.now());
 
     const icsContent = [
       'BEGIN:VCALENDAR',
@@ -478,8 +270,8 @@ export default function BookingForm({
       `DTSTART:${dtStart}`,
       `DTEND:${dtEnd}`,
       `DTSTAMP:${dtStamp}`,
-      `DESCRIPTION:Your upcoming lash styling appointment with Stylist ${confirmedBooking.artist.name} is confirmed!\\nStyle: ${confirmedBooking.style.name} ${confirmedBooking.selectedServiceOption ? '(' + confirmedBooking.selectedServiceOption.label + ')' : ''} ${confirmedBooking.wantsWispySet ? '(+ Wispy)' : ''}\\nArtist: ${confirmedBooking.artist.name}\\nDate: ${confirmedBooking.date}\\nTime: ${confirmedBooking.timeSlot}\\nDeposit paid.\\nLooking forward to styling you!`,
-      'LOCATION:NashGlam Home Studio, Terrebonne, QC',
+      `DESCRIPTION:${confirmedBooking.style.name}${confirmedBooking.selectedServiceOption ? ' (' + confirmedBooking.selectedServiceOption.label + ')' : ''}${confirmedBooking.wantsWispySet ? ' + Wispy' : ''}\\nBooking ${confirmedBooking.id}`,
+      `LOCATION:${(confirmedBooking.address || 'NashGlam Lashes, Terrebonne, QC').replace(/,/g, '\\,')}`,
       'STATUS:CONFIRMED',
       'END:VEVENT',
       'END:VCALENDAR'
@@ -497,12 +289,9 @@ export default function BookingForm({
   };
 
   const activeProduct = selectedProduct || LASH_PRODUCTS[0];
-  const activeServiceOpt = activeProduct.serviceOptions?.find(o => o.id === selectedServiceOptionId);
-  const computedPrice = (activeServiceOpt ? activeServiceOpt.price : activeProduct.price) + (wantsWispySet ? 5 : 0);
-
-  // Display date in the current language
-  const displayDate = (d: Date) =>
-    d.toLocaleDateString(lang === 'fr' ? 'fr-CA' : 'en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+  const computedPrice = quote(activeProduct.id, selectedServiceOptionId ?? 'full', wantsWispySet)?.total ?? activeProduct.price;
+  const deposit = showMoney(settings.depositAmount, lang);
+  const activeOption = activeProduct.serviceOptions?.find((o) => o.id === selectedServiceOptionId);
 
   return (
     <div className={`transition-all duration-300 border rounded-2xl p-6 sm:p-10 shadow-sm ${
@@ -526,10 +315,10 @@ export default function BookingForm({
                 {b.badge}
               </span>
               <h2 className={`font-serif text-2xl sm:text-3xl font-medium ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>
-                {reschedulingAppointment ? "Reschedule Appointment" : (bookingStep === 'form' ? b.titleForm : b.titleDeposit)}
+                {reschedulingAppointment ? b.titleReschedule : (bookingStep === 'form' ? b.titleForm : b.titleDeposit)}
               </h2>
               <p className={`font-sans text-xs sm:text-sm ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>
-                {bookingStep === 'form' ? b.descForm : b.descDeposit}
+                {reschedulingAppointment ? b.descReschedule : bookingStep === 'form' ? b.descForm : b.descDeposit(deposit)}
               </p>
               {bookingStep === 'form' && (
                 <div className={`inline-flex items-center space-x-1.5 py-1.5 px-3 rounded-full text-[10px] font-mono font-semibold tracking-widest border ${
@@ -539,9 +328,7 @@ export default function BookingForm({
                 }`}>
                   <Clock className="w-3 h-3 shrink-0" />
                   <span>
-                    {lang === 'fr'
-                      ? '⚠ RÉSERVATIONS REQUISES MINIMUM 48H À L\'AVANCE'
-                      : '⚠ BOOKINGS REQUIRE MINIMUM 48H ADVANCE NOTICE'}
+                    {b.noticeBadge}
                   </span>
                 </div>
               )}
@@ -581,18 +368,18 @@ export default function BookingForm({
                             }`}
                           >
                             <div>
-                              <span className={`text-xs font-bold font-serif block ${selectedProduct?.id === p.id ? 'text-pink-500' : isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{p.name}</span>
+                              <span className={`text-xs font-bold font-serif block ${selectedProduct?.id === p.id ? 'text-pink-500' : isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{productName(p)}</span>
                               <span className="text-[10px] font-mono mt-0.5 text-stone-400 block uppercase">
-                                {p.type} • {p.durationMin} {b.mins}
+                                {p.durationMin} {b.mins}
                               </span>
                             </div>
-                            <span className={`text-sm font-bold ${selectedProduct?.id === p.id ? 'text-pink-500' : isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>${p.price}.00</span>
+                            <span className={`text-sm font-bold ${selectedProduct?.id === p.id ? 'text-pink-500' : isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{showMoney(p.price, lang)}</span>
                           </button>
                           
                           {selectedProduct?.id === p.id && p.serviceOptions && (
                             <div className="pl-4 pr-1 py-1 space-y-2 border-l-2 border-pink-500/30 ml-2 animate-in fade-in slide-in-from-top-2 duration-200">
                               <label className={`text-[9px] uppercase font-bold tracking-widest block ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>
-                                {lang === 'fr' ? 'SÉLECTIONNEZ LE TYPE DE SERVICE' : 'SELECT SERVICE TYPE'} <span className="text-pink-500">*</span>
+                                {b.serviceType} <span className="text-pink-500">*</span>
                               </label>
                               <div className="flex flex-col space-y-1.5">
                                 {p.serviceOptions.map((opt) => (
@@ -613,8 +400,8 @@ export default function BookingForm({
                                         : isDarkMode ? 'border-stone-800 bg-stone-900/50 text-stone-400' : 'border-stone-200 bg-stone-50 text-stone-600'
                                     }`}
                                   >
-                                    <span className="text-[10px] font-semibold tracking-wide">{opt.label}</span>
-                                    <span className="text-[10px] font-bold">${opt.price}.00</span>
+                                    <span className="text-[10px] font-semibold tracking-wide">{optionLabel(opt)}</span>
+                                    <span className="text-[10px] font-bold">{showMoney(opt.price, lang)}</span>
                                   </button>
                                 ))}
                               </div>
@@ -632,9 +419,9 @@ export default function BookingForm({
                                     />
                                     <div className="flex-1 flex justify-between items-center">
                                       <span className={`text-[10px] font-semibold tracking-wide ${wantsWispySet ? (isDarkMode ? 'text-pink-400' : 'text-pink-600') : (isDarkMode ? 'text-stone-300' : 'text-stone-700')}`}>
-                                        {lang === 'fr' ? 'Ajouter Wispy Set' : 'Add Wispy Set'}
+                                        {b.addWispy}
                                       </span>
-                                      <span className={`text-[10px] font-bold ${wantsWispySet ? (isDarkMode ? 'text-pink-400' : 'text-pink-600') : 'text-stone-400'}`}>+$5.00</span>
+                                      <span className={`text-[10px] font-bold ${wantsWispySet ? (isDarkMode ? 'text-pink-400' : 'text-pink-600') : 'text-stone-400'}`}>+{showMoney(WISPY_PRICE, lang)}</span>
                                     </div>
                                   </label>
                                 </div>
@@ -658,9 +445,10 @@ export default function BookingForm({
                         </label>
                         <input 
                           type="date"
-                          value={formatDateForInput(selectedDate)}
+                          aria-label={b.step2}
+                          value={selectedDate ? toKey(selectedDate) : ''}
                           onChange={handleManualDateChange}
-                          min={formatDateForInput(new Date(new Date().getTime() + 2 * 24 * 60 * 60 * 1000))}
+                          min={toKey(firstBookable)}
                           className={`text-[10px] font-mono tracking-widest px-2.5 py-1.5 border rounded-lg outline-none transition-all cursor-pointer ${
                             isDarkMode 
                               ? 'bg-stone-900 border-stone-800 text-stone-300 focus:border-pink-500' 
@@ -678,6 +466,8 @@ export default function BookingForm({
                           <div className="flex space-x-1.5">
                             <button
                               type="button"
+                              aria-label="&larr;"
+                              disabled={isAtFirstMonth}
                               onClick={() => {
                                 if (currentMonth === 0) {
                                   setCurrentMonth(11);
@@ -686,7 +476,7 @@ export default function BookingForm({
                                   setCurrentMonth(prev => prev - 1);
                                 }
                               }}
-                              className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                              className={`p-1.5 rounded-lg border transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
                                 isDarkMode ? 'border-stone-800 hover:bg-stone-800/80 text-stone-300' : 'border-stone-200 hover:bg-stone-100 text-stone-700'
                               }`}
                             >
@@ -694,6 +484,7 @@ export default function BookingForm({
                             </button>
                             <button
                               type="button"
+                              aria-label="&rarr;"
                               onClick={() => {
                                 if (currentMonth === 11) {
                                   setCurrentMonth(0);
@@ -702,7 +493,7 @@ export default function BookingForm({
                                   setCurrentMonth(prev => prev + 1);
                                 }
                               }}
-                              className={`p-1.5 rounded-lg border transition-all cursor-pointer ${
+                              className={`p-1.5 rounded-lg border transition-all cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed ${
                                 isDarkMode ? 'border-stone-800 hover:bg-stone-800/80 text-stone-300' : 'border-stone-200 hover:bg-stone-100 text-stone-700'
                               }`}
                             >
@@ -735,29 +526,8 @@ export default function BookingForm({
                                 return <div key={`empty-${idx}`} />;
                               }
                               
-                              let isClosedDay = false;
-                              if (availability) {
-                                if (availability.weeklyHours) {
-                                  isClosedDay = !availability.weeklyHours[cellDate.getDay()]?.open;
-                                }
-                                const cellY = cellDate.getFullYear();
-                                const cellM = String(cellDate.getMonth() + 1).padStart(2, '0');
-                                const cellD = String(cellDate.getDate()).padStart(2, '0');
-                                const cellDateString = `${cellY}-${cellM}-${cellD}`;
-                                
-                                if (availability.blockedDates?.includes(cellDateString)) {
-                                  isClosedDay = true;
-                                }
-                              }
-                              
                               const cellDayNum = cellDate.getDate();
                               const today = new Date();
-                              const todayTrunc = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-                              const cellTrunc = new Date(cellDate.getFullYear(), cellDate.getMonth(), cellDate.getDate());
-                              // Block any date within the 48h advance-booking window
-                              const minBookingDate = new Date(todayTrunc.getTime() + 2 * 24 * 60 * 60 * 1000);
-                              const isPast = cellTrunc < minBookingDate;
-                              
                               const isSelected = selectedDate &&
                                 selectedDate.getDate() === cellDate.getDate() &&
                                 selectedDate.getMonth() === cellDate.getMonth() &&
@@ -767,7 +537,7 @@ export default function BookingForm({
                                 today.getMonth() === cellDate.getMonth() &&
                                 today.getFullYear() === cellDate.getFullYear();
                                 
-                              const isDisabled = isPast || isClosedDay;
+                              const isDisabled = !openDays.has(cellDayNum);
                               
                               let buttonStyle = "aspect-square rounded-lg flex flex-col items-center justify-center text-xs transition-all relative font-sans ";
                               
@@ -795,16 +565,11 @@ export default function BookingForm({
                                       setSelectedDate(null);
                                       setSelectedTimeSlot(null);
                                     } else {
-                                      setSelectedDate(cellDate);
-                                      const nextSlots = getDynamicTimeSlots(cellDate);
-                                      const firstAvailable = nextSlots.find(s => s.available);
-                                      if (firstAvailable) {
-                                        setSelectedTimeSlot(firstAvailable.time);
-                                      } else {
-                                        setSelectedTimeSlot(null);
-                                      }
+                                      chooseDate(cellDate);
                                     }
                                   }}
+                                  aria-label={showDate(keyToLabel(toKey(cellDate)), lang)}
+                                  aria-pressed={!!isSelected}
                                   className={buttonStyle}
                                 >
                                   {isToday && !isSelected && (
@@ -833,6 +598,14 @@ export default function BookingForm({
                         <span>{b.step3} <span className="text-pink-500">*</span></span>
                       </label>
 
+                      {!activeTimeSlots.some((s) => s.available) && (
+                        <p role="status" className={`rounded-xl border border-dashed p-5 text-center text-xs leading-relaxed ${
+                          availabilityError ? 'border-red-500/40 text-red-500' : isDarkMode ? 'border-stone-700 text-stone-400' : 'border-stone-300 text-stone-500'
+                        }`}>
+                          {availabilityError ?? (!busy ? b.loading : selectedDate ? b.noTimes : b.pickDate)}
+                        </p>
+                      )}
+
                       <div className="grid grid-cols-2 gap-2">
                         {activeTimeSlots.map((slot) => (
                           <button
@@ -860,7 +633,7 @@ export default function BookingForm({
                                   : 'border-stone-200 bg-white text-stone-650 hover:bg-[#fcfbf9] cursor-pointer'
                             }`}
                           >
-                            {slot.time}
+                            {showTime(slot.time, lang)}
                           </button>
                         ))}
                       </div>
@@ -869,6 +642,7 @@ export default function BookingForm({
                   </div>
 
                   {/* 3. CLIENT CONTACT FORMS */}
+                  {!reschedulingAppointment && (
                   <div className="space-y-3 pt-2">
                     <label className={`text-xs font-semibold tracking-widest block ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>
                       {b.step4} <span className="text-pink-500">*</span>
@@ -882,6 +656,8 @@ export default function BookingForm({
                         <input
                           type="text"
                           required
+                          autoComplete="name"
+                          aria-label={b.namePlaceholder}
                           placeholder={b.namePlaceholder}
                           value={name}
                           onChange={(e) => setName(e.target.value)}
@@ -900,6 +676,8 @@ export default function BookingForm({
                         <input
                           type="email"
                           required
+                          autoComplete="email"
+                          aria-label={b.emailPlaceholder}
                           placeholder={b.emailPlaceholder}
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
@@ -918,6 +696,8 @@ export default function BookingForm({
                         <input
                           type="tel"
                           required
+                          autoComplete="tel"
+                          aria-label={b.phonePlaceholder}
                           placeholder={b.phonePlaceholder}
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
@@ -935,6 +715,8 @@ export default function BookingForm({
                         <MessageSquare className="w-4 h-4" />
                       </div>
                       <textarea
+                        maxLength={500}
+                        aria-label={b.notesPlaceholder}
                         placeholder={b.notesPlaceholder}
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
@@ -947,6 +729,7 @@ export default function BookingForm({
                       />
                     </div>
                   </div>
+                  )}
 
                   {formError && (
                     <div className="pt-2 text-center">
@@ -966,11 +749,17 @@ export default function BookingForm({
                       ? 'bg-stone-950 border-stone-800/80 text-stone-300' 
                       : 'bg-[#fbfaf8] border-stone-200 text-stone-600'
                   }`}>
+                    {reschedulingAppointment && (
+                      <button type="button" onClick={onRescheduleDone} className="text-xs text-stone-400 hover:text-pink-500 cursor-pointer">
+                        {b.cancelReschedule}
+                      </button>
+                    )}
                     <button
                       type="submit"
-                      className="px-8 py-3.5 bg-pink-600 hover:bg-pink-700 border border-transparent rounded-xl text-xs font-sans font-bold tracking-widest text-white hover:shadow-md transition-all active:scale-95 cursor-pointer flex items-center space-x-2"
+                      disabled={isProcessing}
+                      className="disabled:opacity-50 px-8 py-3.5 bg-pink-600 hover:bg-pink-700 border border-transparent rounded-xl text-xs font-sans font-bold tracking-widest text-white hover:shadow-md transition-all active:scale-95 cursor-pointer flex items-center space-x-2"
                     >
-                      <span>{reschedulingAppointment ? "CONFIRM RESCHEDULE" : b.confirm}</span>
+                      <span>{isProcessing ? b.processing : reschedulingAppointment ? b.confirmReschedule : b.confirm}</span>
                       <ArrowRight className="w-4 h-4" />
                     </button>
                   </div>
@@ -981,6 +770,7 @@ export default function BookingForm({
                   
                   <button
                     type="button"
+                    disabled={isProcessing}
                     onClick={() => setBookingStep('form')}
                     className="flex items-center space-x-1.5 text-xs text-stone-400 hover:text-pink-500 transition-colors cursor-pointer font-bold uppercase tracking-wider font-mono outline-none pt-1"
                   >
@@ -996,16 +786,16 @@ export default function BookingForm({
                       <div className="space-y-0.5">
                         <span className="text-[9px] text-stone-400 font-mono tracking-wider block uppercase">{b.lashLook}</span>
                         <span className={`font-serif font-bold block ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>
-                          {activeProduct.name} {wantsWispySet ? '(+ Wispy)' : ''}
+                          {productName(activeProduct)} {activeOption && `– ${optionLabel(activeOption)}`} {wantsWispySet ? '(+ Wispy)' : ''}
                         </span>
-                        <span className="text-[10px] text-pink-500 block font-mono font-bold">${computedPrice}.00</span>
+                        <span className="text-[10px] text-pink-500 block font-mono font-bold">{showMoney(computedPrice, lang)}</span>
                       </div>
                       <div className="space-y-0.5">
                         <span className="text-[9px] text-stone-400 font-mono tracking-wider block uppercase">{b.dateTime}</span>
                         <span className={`font-semibold block ${isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>
-                          {displayDate(selectedDate)}
+                          {selectedDate && showDate(keyToLabel(toKey(selectedDate)), lang)}
                         </span>
-                        <span className="text-pink-500 font-mono font-bold">{selectedTimeSlot}</span>
+                        <span className="text-pink-500 font-mono font-bold">{selectedTimeSlot && showTime(selectedTimeSlot, lang)}</span>
                       </div>
                       <div className="space-y-0.5">
                         <span className="text-[9px] text-stone-400 font-mono tracking-wider block uppercase">{b.masterStylist}</span>
@@ -1027,14 +817,14 @@ export default function BookingForm({
                       <div className="font-extrabold text-pink-600 font-sans tracking-wider uppercase text-[10px]">
                         {b.depositPolicy}
                       </div>
-                      <p className="font-sans font-light leading-normal" dangerouslySetInnerHTML={{ __html: b.depositText }} />
+                      <p className="font-sans font-light leading-normal" dangerouslySetInnerHTML={{ __html: b.depositText(deposit) }} />
                     </div>
 
                     {/* Card inputs */}
                     <div className={`p-4.5 rounded-xl border max-w-md mx-auto space-y-3 ${
                       isDarkMode ? 'bg-stone-900/60 border-stone-800' : 'bg-stone-50 border-stone-200'
                     }`}>
-                      <span className="text-xl font-bold font-sans text-pink-500 block tracking-widest uppercase text-center mb-2">{b.secureCheckout}</span>
+                      <span className="text-xl font-bold font-sans text-pink-500 block tracking-widest uppercase text-center mb-2">{b.secureCheckout} · {deposit}</span>
                       
                       <div className={`p-4 border rounded-xl transition-all ${
                         isDarkMode
@@ -1090,11 +880,11 @@ export default function BookingForm({
 
                     <button
                       type="submit"
-                      disabled={!stripe || isProcessingPayment}
+                      disabled={!stripe || isProcessing}
                       className="px-8 py-3.5 bg-pink-600 hover:bg-pink-700 border border-transparent rounded-xl text-xs font-sans font-bold tracking-widest text-white hover:shadow-md transition-all active:scale-95 cursor-pointer flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <span>{isProcessingPayment ? "PROCESSING..." : b.getBooked}</span>
-                      {!isProcessingPayment && <ArrowRight className="w-4 h-4" />}
+                      <span>{isProcessing ? b.processing : b.getBooked}</span>
+                      {!isProcessing && <ArrowRight className="w-4 h-4" />}
                     </button>
                   </div>
                 </>
@@ -1122,7 +912,10 @@ export default function BookingForm({
               {b.appointmentConfirmed}
             </h3>
             <p className={`font-sans text-xs text-center mt-1 max-w-sm ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>
-              {b.voucherEmailSent} <span className={`font-semibold ${isDarkMode ? 'text-stone-200' : 'text-stone-700'}`}>{confirmedBooking.customerEmail}</span>. {b.voucherRead}
+              {emailSent && (
+                <>{b.voucherEmailSent} <span className={`font-semibold ${isDarkMode ? 'text-stone-200' : 'text-stone-700'}`}>{confirmedBooking.customerEmail}</span>. </>
+              )}
+              {b.voucherRead} {b.saveVoucher}
             </p>
 
             {/* Voucher */}
@@ -1152,11 +945,11 @@ export default function BookingForm({
                 <div className="space-y-1.5 text-xs">
                   <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.treatmentArtist}</span>
                   <div className={`font-serif font-bold text-sm ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>
-                    {confirmedBooking.style.name} {confirmedBooking.wantsWispySet ? '(+ Wispy)' : ''}
+                    {productName(confirmedBooking.style)} {confirmedBooking.selectedServiceOption && `– ${optionLabel(confirmedBooking.selectedServiceOption)}`} {confirmedBooking.wantsWispySet ? '(+ Wispy)' : ''}
                   </div>
                   <div className="flex items-center text-[10px] text-stone-500 space-x-1">
                     <CornerDownRight className="w-3.5 h-3.5 text-pink-600 shrink-0" />
-                    <span>{b.stylist} <span className={`font-semibold ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>{confirmedBooking.artist.name}</span></span>
+                    <span>{b.stylist} <span className={`font-semibold ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>Nash</span></span>
                   </div>
                 </div>
 
@@ -1164,12 +957,18 @@ export default function BookingForm({
                 <div className={`grid grid-cols-2 gap-4 border-t border-b py-3 text-xs ${isDarkMode ? 'border-stone-800' : 'border-stone-100'}`}>
                   <div>
                     <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.scheduledDate}</span>
-                    <span className={`font-semibold ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>{confirmedBooking.date}</span>
+                    <span className={`font-semibold ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>{showDate(confirmedBooking.date, lang)}</span>
                   </div>
                   <div>
                     <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.arrivalTime}</span>
-                    <span className="font-semibold text-pink-600">{confirmedBooking.timeSlot}</span>
+                    <span className="font-semibold text-pink-600">{showTime(confirmedBooking.timeSlot, lang)}</span>
                   </div>
+                </div>
+
+                {/* Address */}
+                <div className="space-y-1 text-xs">
+                  <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.address}</span>
+                  <div className={`font-medium ${isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{confirmedBooking.address || b.addressLater}</div>
                 </div>
 
                 {/* Client */}
@@ -1184,15 +983,15 @@ export default function BookingForm({
                   <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.billingSummary}</span>
                   <div className="flex justify-between font-mono text-[11px]">
                     <span>{b.treatmentPrice}</span>
-                    <span className={`font-semibold ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>${confirmedBooking.totalPrice}.00</span>
+                    <span className={`font-semibold ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>{showMoney(confirmedBooking.totalPrice, lang)}</span>
                   </div>
                   <div className="flex justify-between font-mono text-emerald-500 text-[11px]">
                     <span>{b.depositPaid}</span>
-                    <span className="font-bold">-$25.00</span>
+                    <span className="font-bold">-{showMoney(confirmedBooking.depositAmount ?? 25, lang)}</span>
                   </div>
                   <div className={`flex justify-between font-mono text-[11px] border-t pt-1 border-dashed ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>
                     <span>{b.remainingDue}</span>
-                    <span className="font-bold text-pink-500">${confirmedBooking.totalPrice - 25}.00</span>
+                    <span className="font-bold text-pink-500">{showMoney(confirmedBooking.totalPrice - (confirmedBooking.depositAmount ?? 25), lang)}</span>
                   </div>
                   <p className="text-[8px] text-pink-500 font-sans tracking-tight leading-normal font-light pt-1">
                     {b.depositNote}

@@ -3,18 +3,18 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { LashStyleType, LashProduct, LashArtist } from './types';
+import { LashStyleType, LashProduct } from './types';
+import { SERVICES } from '../shared/catalog.js';
 
 import productsShowcaseImg from './assets/images/lash_products_showcase_1781406369055.jpg';
 
 // Let's reuse our premium generated products showcase image
 const PRODUCT_SHOWCASE = productsShowcaseImg;
 
-export const LASH_PRODUCTS: LashProduct[] = [
+const DETAILS = [
   {
     id: 'lash_classic',
     name: 'Classic',
-    price: 90,
     type: LashStyleType.CLASSIC,
     description: 'Perfect 1:1 extensions applying one individual silk fiber to each healthy natural lash.',
     benefits: ['Subtle, eye-opening daily look', 'Adds elegant length and natural darkness', 'Zero-weight comfort and effortless wear'],
@@ -22,20 +22,11 @@ export const LASH_PRODUCTS: LashProduct[] = [
     curlOptions: ['C-Curl (Natural)', 'D-Curl (Dramatic)', 'CC-Curl (Elevated)'],
     lengthOptions: ['9mm', '10mm', '11mm', '12mm', '13mm'],
     thickness: '0.15mm',
-    durationMin: 110,
     image: PRODUCT_SHOWCASE,
-    serviceOptions: [
-      { id: 'full', label: 'Full Set', price: 90 },
-      { id: 'refill_1w', label: '1 Week Refill', price: 45 },
-      { id: 'refill_2w', label: '2 Weeks Refill', price: 55 },
-      { id: 'refill_3w', label: '3 Weeks Refill', price: 70 },
-      { id: 'refill_4w', label: '4 Weeks Refill', price: 80 },
-    ],
   },
   {
     id: 'lash_hybrid',
     name: 'Hybrid',
-    price: 95,
     type: LashStyleType.HYBRID,
     description: 'A textured, dimensional blend of classical extensions and bespoke volume fans.',
     benefits: ['Adds volume to sparse natural lash lines', 'Creates flirty, wispy texture & fullness', 'Highly customizable and versatile'],
@@ -43,20 +34,11 @@ export const LASH_PRODUCTS: LashProduct[] = [
     curlOptions: ['C-Curl (Natural)', 'D-Curl (Dramatic)', 'L-Curl (Lifting)'],
     lengthOptions: ['10mm', '11mm', '12mm', '13mm', '14mm'],
     thickness: '0.07mm & 0.15mm blend',
-    durationMin: 130,
     image: PRODUCT_SHOWCASE,
-    serviceOptions: [
-      { id: 'full', label: 'Full Set', price: 95 },
-      { id: 'refill_1w', label: '1 Week Refill', price: 50 },
-      { id: 'refill_2w', label: '2 Weeks Refill', price: 65 },
-      { id: 'refill_3w', label: '3 Weeks Refill', price: 75 },
-      { id: 'refill_4w', label: '4 Weeks Refill', price: 85 },
-    ],
   },
   {
     id: 'lash_wetset',
     name: 'Wet Set',
-    price: 95,
     type: LashStyleType.WET_SET,
     description: 'A gloss-finish, high-contrast look resembling wet mascara using closed spikes.',
     benefits: ['Darker, more spikes and definition', 'A modern wispy texture', 'Perfect eyeliner effect with spike accents'],
@@ -64,20 +46,11 @@ export const LASH_PRODUCTS: LashProduct[] = [
     curlOptions: ['C-Curl (Natural)', 'D-Curl (Dramatic)', 'L-Curl (Lifting)'],
     lengthOptions: ['10mm', '11mm', '12mm', '13mm', '14mm'],
     thickness: '0.07mm Closed Fans',
-    durationMin: 130,
     image: PRODUCT_SHOWCASE,
-    serviceOptions: [
-      { id: 'full', label: 'Full Set', price: 95 },
-      { id: 'refill_1w', label: '1 Week Refill', price: 50 },
-      { id: 'refill_2w', label: '2 Weeks Refill', price: 65 },
-      { id: 'refill_3w', label: '3 Weeks Refill', price: 75 },
-      { id: 'refill_4w', label: '4 Weeks Refill', price: 85 },
-    ],
   },
   {
     id: 'lash_volume',
     name: 'Volume',
-    price: 105,
     type: LashStyleType.VOLUME,
     description: 'Luxurious handmade 3D-5D fans of lightweight velvet lashes applied to each lash.',
     benefits: ['Full, dense, and fluffy appearance', 'Ideal for special occasions or drama seekers', 'Extremely soft, light, and comfortable'],
@@ -85,44 +58,15 @@ export const LASH_PRODUCTS: LashProduct[] = [
     curlOptions: ['CC-Curl (Elevated)', 'D-Curl (Dramatic)', 'M-Curl (Modern Sleek)'],
     lengthOptions: ['10mm', '11mm', '12mm', '13mm', '14mm', '15mm'],
     thickness: '0.06mm',
-    durationMin: 150,
     image: PRODUCT_SHOWCASE,
-    serviceOptions: [
-      { id: 'full', label: 'Full Set', price: 105 },
-      { id: 'refill_1w', label: '1 Week Refill', price: 55 },
-      { id: 'refill_2w', label: '2 Weeks Refill', price: 70 },
-      { id: 'refill_3w', label: '3 Weeks Refill', price: 85 },
-      { id: 'refill_4w', label: '4 Weeks Refill', price: 95 },
-    ],
   },
 ];
 
-export const LASH_ARTISTS: LashArtist[] = [
-  {
-    id: 'artist_mia',
-    name: 'Nash',
-    avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=200&h=200',
-    specialty: 'Master of Classic & Hybrid Lash Styling',
-    rating: 5.0,
-    bio: 'Lead Lash Artist of NashGlam. Nash specializes in bespoke micro-mapping and structural design tailored specifically to your unique eye structures.',
-  },
-  {
-    id: 'artist_sophie',
-    name: 'Sophie Laurent',
-    avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=200&h=200',
-    specialty: 'Elite Certified Volume & Mega Volume Specialist',
-    rating: 5.0,
-    bio: 'Sophie is renowned for her precise, handmade Russian-Volume fanning techniques. She focuses on lash health conservation and high-drama velvet designs.',
-  },
-  {
-    id: 'artist_amara',
-    name: 'Amara Vance',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200&h=200',
-    specialty: 'Editorial & Wispy Texture Artistry',
-    rating: 4.8,
-    bio: 'Amaras work was featured in fashion editorials. She creates organic, textured kim-k inspired lash designs with unique lifting curls.',
-  },
-];
+// Prices, durations and refill options live in shared/catalog.js.
+export const LASH_PRODUCTS: LashProduct[] = DETAILS.map((details) => {
+  const service = SERVICES.find((s) => s.id === details.id)!;
+  return { ...details, price: service.options[0].price, durationMin: service.durationMin, serviceOptions: service.options };
+});
 
 // Eye Shape mappings for customized styling quiz recommendations
 export interface LashRecommendation {

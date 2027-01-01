@@ -1,57 +1,42 @@
-import Stripe from 'stripe';
+import { stripe } from './_lib/clients.js';
+import { getBusy, getSettings, newBookingId, phoneDigits, requireOpenSlot, requireQuote } from './_lib/bookings.js';
+import { ApiError, isEmail, route, text } from './_lib/http.js';
 
-function sendJson(res, statusCode, data) {
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify(data));
-}
+// Step 1 of booking: check everything, then ask Stripe for a deposit payment.
+// The booking details travel with the payment so step 2 can trust them.
+export default route({
+  POST: async (body) => {
+    const name = text(body.name, 100);
+    const email = text(body.email, 200).toLowerCase();
+    const phone = text(body.phone, 40);
+    if (!name || !isEmail(email) || phoneDigits(phone).length < 7) throw new ApiError(400, 'invalid_contact');
 
-export default async function handler(req, res) {
-  // CORS setup
-  res.setHeader('Access-Control-Allow-Credentials', true);
-  res.setHeader('Access-Control-Allow-Origin', '*'); 
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version'
-  );
+    const q = requireQuote(body);
+    const client = stripe();
+    const [settings, busy] = await Promise.all([getSettings(), getBusy()]);
+    requireOpenSlot(body.date, body.time, settings, busy);
 
-  if (req.method === 'OPTIONS') {
-    res.statusCode = 200;
-    res.end();
-    return;
-  }
-
-  if (req.method !== 'POST') {
-    return sendJson(res, 405, { error: 'Method Not Allowed' });
-  }
-
-  try {
-    const { amount } = req.body;
-    
-    if (!amount || typeof amount !== 'number') {
-      return sendJson(res, 400, { error: 'Invalid or missing amount' });
-    }
-
-    const stripeSecret = process.env.STRIPE_SECRET_KEY;
-    if (!stripeSecret) {
-      console.error('Missing STRIPE_SECRET_KEY');
-      return sendJson(res, 500, { error: 'Server misconfiguration: missing Stripe key.' });
-    }
-
-    const stripe = new Stripe(stripeSecret);
-
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount: amount * 100,
+    const bookingId = newBookingId();
+    const intent = await client.paymentIntents.create({
+      amount: Math.round(settings.depositAmount * 100),
       currency: 'cad',
-      automatic_payment_methods: {
-        enabled: true,
+      payment_method_types: ['card'],
+      receipt_email: email,
+      description: `NashGlam deposit ${bookingId}: ${q.service.name}, ${body.date} ${body.time}`,
+      metadata: {
+        bookingId,
+        serviceId: q.service.id,
+        optionId: q.option.id,
+        wispy: body.wispy === true ? '1' : '',
+        date: body.date,
+        time: body.time,
+        name,
+        email,
+        phone,
+        notes: text(body.notes, 500),
+        lang: body.lang === 'fr' ? 'fr' : 'en',
       },
     });
-
-    sendJson(res, 200, { clientSecret: paymentIntent.client_secret });
-  } catch (error) {
-    console.error('Stripe error:', error);
-    sendJson(res, 500, { error: error.message });
-  }
-}
+    return { clientSecret: intent.client_secret, depositAmount: settings.depositAmount };
+  },
+});

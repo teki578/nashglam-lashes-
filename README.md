@@ -26,7 +26,7 @@ A new booking holds the time as *Awaiting deposit*. When the e-Transfer arrives 
 
 1. Set `DEPOSIT_SECRET` in Vercel and redeploy.
 2. Signed in to that Gmail account, open <https://script.google.com>, create a project and paste in the script.
-3. Project Settings > Script properties: add `SITE_URL` (`https://nashglam-lashes.vercel.app`) and `DEPOSIT_SECRET` (same value as Vercel).
+3. Project Settings > Script properties: add `SITE_URL` (`https://nashglamlashes.com`) and `DEPOSIT_SECRET` (same value as Vercel).
 4. Run `checkSetup` and allow access. The log shows what it would do with recent Interac emails, without confirming anything.
 5. If the results look right, run `start`. Run `stop` to turn it off.
 

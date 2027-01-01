@@ -15,7 +15,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     throw new ApiError('network');
   }
   const data = await res.json().catch(() => null);
-  if (!res.ok || !data) throw new ApiError(data?.error ?? 'server_error');
+  if (!res.ok || !data) throw new ApiError(data?.error ?? `http_${res.status}`);
   return data as T;
 }
 

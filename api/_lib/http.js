@@ -24,7 +24,8 @@ export function route(methods) {
     } catch (err) {
       if (err instanceof ApiError) return sendJson(res, err.status, { error: err.code });
       console.error(req.url, err);
-      sendJson(res, 500, { error: 'server_error' });
+      // Firestore errors have a number, e.g. 7 = no permission, 16 = key refused.
+      sendJson(res, 500, { error: Number.isInteger(err.code) ? `database_${err.code}` : 'server_error' });
     }
   };
 }

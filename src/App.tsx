@@ -305,7 +305,7 @@ export default function App() {
               <BookingForm
                 settings={settings}
                 busy={busy}
-                availabilityError={availabilityCode && (t.errors[availabilityCode as keyof typeof t.errors] ?? t.errors.server_error)}
+                availabilityError={availabilityCode && (t.errors[availabilityCode as keyof typeof t.errors] ?? `${t.errors.server_error} (${availabilityCode})`)}
                 onBookingsChanged={loadAvailability}
                 selectedProduct={selectedBookingProduct}
                 onSelectProduct={setSelectedBookingProduct}

@@ -1,6 +1,5 @@
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import Stripe from 'stripe';
 import { ApiError } from './http.js';
 
 export function db() {
@@ -17,13 +16,4 @@ export function db() {
     }
   }
   return getFirestore();
-}
-
-export function stripe() {
-  const key = process.env.STRIPE_SECRET_KEY;
-  if (!key) {
-    console.error('Missing STRIPE_SECRET_KEY environment variable');
-    throw new ApiError(503, 'not_configured');
-  }
-  return new Stripe(key);
 }

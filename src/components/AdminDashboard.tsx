@@ -305,6 +305,7 @@ export default function AdminDashboard({ isDarkMode = false }: { isDarkMode?: bo
                   <div className="space-y-1 mb-3 pr-8">
                     <div className="flex items-center space-x-2">
                       <p className={`font-bold ${isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{app.customerName || (app as any).clientName}</p>
+                      {app.status === 'awaiting-deposit' && <span className="text-[9px] font-bold tracking-wider px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-500 uppercase">Awaiting deposit</span>}
                       {app.status === 'cancelled' && <span className="text-[9px] font-bold tracking-wider px-1.5 py-0.5 rounded bg-red-500/10 text-red-500 uppercase">Cancelled</span>}
                       {app.status === 'no-show' && <span className="text-[9px] font-bold tracking-wider px-1.5 py-0.5 rounded bg-orange-500/10 text-orange-500 uppercase">No Show</span>}
                     </div>
@@ -322,7 +323,9 @@ export default function AdminDashboard({ isDarkMode = false }: { isDarkMode?: bo
                       <span className="font-semibold text-stone-500 mr-2">Service:</span> {app.style?.name} ({app.selectedServiceOption?.label ?? 'Full Set'}){app.wantsWispySet ? ' + Wispy' : ''}
                     </p>
                     <p className={isDarkMode ? 'text-stone-400' : 'text-stone-600'}>
-                      <span className="font-semibold text-stone-500 mr-2">Due:</span> ${app.totalPrice - (app.depositAmount ?? 25)} (${app.depositAmount ?? 25} deposit paid)
+                      <span className="font-semibold text-stone-500 mr-2">Due:</span> {app.status === 'awaiting-deposit'
+                        ? `$${app.totalPrice} ($${app.depositAmount ?? 25} deposit not received)`
+                        : `$${app.totalPrice - (app.depositAmount ?? 25)} ($${app.depositAmount ?? 25} deposit paid)`}
                     </p>
                     {app.notes && (
                       <p className={`whitespace-pre-wrap break-words ${isDarkMode ? 'text-amber-300' : 'text-amber-700'}`}>
@@ -330,7 +333,16 @@ export default function AdminDashboard({ isDarkMode = false }: { isDarkMode?: bo
                       </p>
                     )}
                   </div>
-                  {(!app.status || app.status === 'confirmed') && (
+                  <p className="mt-2 text-xs font-mono text-stone-500">{app.id}</p>
+                  {app.status === 'awaiting-deposit' && (
+                    <button
+                      onClick={() => run(updateDoc(doc(db, 'appointments', app.id), { status: 'confirmed', depositReceivedAt: new Date().toISOString() }))}
+                      className="mt-4 w-full flex items-center justify-center gap-1.5 py-2.5 text-xs font-bold rounded bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                    >
+                      <Check className="w-4 h-4" /> Deposit received
+                    </button>
+                  )}
+                  {(!app.status || app.status === 'confirmed' || app.status === 'awaiting-deposit') && (
                     <div className="flex items-center space-x-2 mt-4 pt-4 border-t border-dashed border-stone-800/20 dark:border-stone-800/60">
                       <button
                         onClick={() => {

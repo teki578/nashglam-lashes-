@@ -36,9 +36,8 @@ type Identity = { email: string; phone: string };
 
 export const api = {
   availability: () => call<{ settings: Settings; busy: Busy[] }>('availability'),
-  startPayment: (b: BookingRequest & Identity & { name: string; notes: string; lang: string }) =>
-    call<{ clientSecret: string; depositAmount: number }>('create-payment-intent', b),
-  confirmBooking: (paymentIntentId: string) => call<BookingResult>('confirm-booking', { paymentIntentId }),
+  book: (b: BookingRequest & Identity & { name: string; notes: string; lang: string }) =>
+    call<BookingResult>('create-booking', b),
   lookup: (who: Identity) => call<{ appointments: Appointment[] }>('manage-booking', { action: 'lookup', ...who }),
   cancel: (who: Identity, id: string) => call<{ ok: true }>('manage-booking', { action: 'cancel', id, ...who }),
   reschedule: (who: Identity, id: string, b: BookingRequest) =>

@@ -1,16 +1,10 @@
 import { hoursUntil, isValidKey, keyToLabel, labelToKey, RESCHEDULE_NOTICE_HOURS } from '../shared/schedule.js';
-import { getSettings, isActive, phoneDigits, publicView, requireOpenSlot, requireQuote, slotIsTaken, styleFields } from './_lib/bookings.js';
+import { findClash, getSettings, isActive, ownedBy, phoneDigits, publicView, requireOpenSlot, requireQuote, styleFields } from './_lib/bookings.js';
 import { db } from './_lib/clients.js';
 import { notify } from './_lib/email.js';
 import { ApiError, route, text } from './_lib/http.js';
 
 const hoursLeft = (a) => hoursUntil(labelToKey(a.date), a.timeSlot);
-
-// Clients prove who they are with the email AND phone number used to book.
-function ownedBy(a, email, phone) {
-  return String(a.customerEmail ?? '').trim().toLowerCase() === email.toLowerCase()
-    && phoneDigits(a.customerPhone) === phoneDigits(phone);
-}
 
 export default route({
   POST: async (body) => {
@@ -59,7 +53,7 @@ export default route({
       const updated = await db().runTransaction(async (tx) => {
         const a = await loadOwned(tx);
         if (hoursLeft(a) < RESCHEDULE_NOTICE_HOURS) throw new ApiError(403, 'too_late');
-        if (await slotIsTaken(tx, body.date, body.time, ref.id)) throw new ApiError(409, 'slot_unavailable');
+        if (await findClash(tx, body.date, body.time, ref.id)) throw new ApiError(409, 'slot_unavailable');
         const changes = {
           ...styleFields(q, body.wispy === true),
           date: keyToLabel(body.date),

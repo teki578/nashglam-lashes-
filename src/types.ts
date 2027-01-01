@@ -61,7 +61,8 @@ export interface Appointment {
   depositAmount?: number;
   notes?: string;
   address?: string | null;
-  status?: 'confirmed' | 'cancelled' | 'no-show';
+  payTo?: string | null; // e-Transfer address, only while the deposit is awaited
+  status?: 'awaiting-deposit' | 'confirmed' | 'cancelled' | 'no-show';
 }
 
 export interface Review {

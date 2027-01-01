@@ -4,8 +4,6 @@
  */
 
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Elements } from '@stripe/react-stripe-js';
-import { loadStripe } from '@stripe/stripe-js';
 import { Check, CheckCircle2, Clock, Instagram, MapPin, Sparkles } from 'lucide-react';
 import { DEFAULT_SETTINGS, type Busy, type Settings } from '../shared/schedule.js';
 import { api, errorCode } from './api';
@@ -24,8 +22,6 @@ import { Appointment, LashProduct } from './types';
 import cleanKitImg from './assets/images/lash_clean_kit_new.webp';
 
 const AdminPanel = lazy(() => import('./components/AdminPanel'));
-
-const stripePromise = loadStripe(import.meta.env.VITE_STRIPE_PUBLIC_KEY || 'pk_test_51TjYXnFFMH7EPKQBot9zi26TvXBIKyMgF5evieyd2F5jmbef6Gqxm04T7LXOLvLaklJ20R5MatNVPDHsUBDAPHwG00p5xcM5lG');
 
 const CLEAN_KIT_PRICE = 20;
 
@@ -306,19 +302,17 @@ export default function App() {
                   {t.booking.manageLink}
                 </button>
               </div>
-              <Elements stripe={stripePromise}>
-                <BookingForm
-                  settings={settings}
-                  busy={busy}
-                  availabilityError={availabilityCode && (t.errors[availabilityCode as keyof typeof t.errors] ?? t.errors.server_error)}
-                  onBookingsChanged={loadAvailability}
-                  selectedProduct={selectedBookingProduct}
-                  onSelectProduct={setSelectedBookingProduct}
-                  reschedulingAppointment={reschedulingAppointment}
-                  onRescheduleDone={() => setReschedulingAppointment(null)}
-                  isDarkMode={isDarkMode}
-                />
-              </Elements>
+              <BookingForm
+                settings={settings}
+                busy={busy}
+                availabilityError={availabilityCode && (t.errors[availabilityCode as keyof typeof t.errors] ?? t.errors.server_error)}
+                onBookingsChanged={loadAvailability}
+                selectedProduct={selectedBookingProduct}
+                onSelectProduct={setSelectedBookingProduct}
+                reschedulingAppointment={reschedulingAppointment}
+                onRescheduleDone={() => setReschedulingAppointment(null)}
+                isDarkMode={isDarkMode}
+              />
             </>
           )}
         </section>

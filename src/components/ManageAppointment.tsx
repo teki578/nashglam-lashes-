@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Search, Calendar, Clock, AlertTriangle } from 'lucide-react';
 import { hoursUntil, labelToKey, RESCHEDULE_NOTICE_HOURS } from '../../shared/schedule.js';
 import { api, errorCode } from '../api';
-import { showDate, showTime } from '../format';
+import { showDate, showMoney, showTime } from '../format';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Appointment } from '../types';
 
@@ -107,6 +107,13 @@ export default function ManageAppointment({ isDarkMode = false, onRescheduleStar
                       <p className="flex items-center space-x-2"><Calendar className="w-3.5 h-3.5" /> <span>{showDate(app.date, lang)}</span></p>
                       <p className="flex items-center space-x-2"><Clock className="w-3.5 h-3.5" /> <span>{showTime(app.timeSlot, lang)}</span></p>
                       {app.address && <p>{app.address}</p>}
+                      {app.payTo && (
+                        <div className="pt-2 space-y-1">
+                          <p className="font-semibold text-amber-500">{t.booking.payTitle(showMoney(app.depositAmount ?? 25, lang))}</p>
+                          <p>{t.booking.payTo}: <span className="font-semibold break-all select-all">{app.payTo}</span></p>
+                          <p>{t.booking.payMessage}: <span className="font-semibold select-all">{app.id}</span></p>
+                        </div>
+                      )}
                     </div>
                   </div>
 

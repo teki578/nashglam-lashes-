@@ -3,10 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Calendar, User, Phone, Mail, Clock, MessageSquare, CheckCircle, Award, ArrowRight, CornerDownRight, ChevronLeft, ChevronRight } from 'lucide-react';
-import { CardElement, useStripe, useElements } from '@stripe/react-stripe-js';
 import { quote, WISPY_PRICE } from '../../shared/catalog.js';
 import { getSlots, keyToLabel, labelToKey, MIN_NOTICE_HOURS, parseTime, toUtcMs, type Busy, type Settings } from '../../shared/schedule.js';
 import { api, BookingResult, errorCode } from '../api';
@@ -14,17 +13,6 @@ import { LASH_PRODUCTS } from '../data';
 import { showDate, showMoney, showTime } from '../format';
 import { useLanguage } from '../i18n/LanguageContext';
 import { LashProduct, Appointment } from '../types';
-
-// A deposit that was paid but not yet turned into a booking (for example the
-// connection dropped). Remembered so it is finished, never charged twice.
-const PENDING_KEY = 'nashglam_pending_payment';
-const pendingPayment = {
-  get: () => { try { return localStorage.getItem(PENDING_KEY); } catch { return null; } },
-  set: (id: string) => { try { localStorage.setItem(PENDING_KEY, id); } catch {} },
-  clear: () => { try { localStorage.removeItem(PENDING_KEY); } catch {} },
-};
-// Answers that mean "this payment will never become a booking".
-const FINAL_ERRORS = ['slot_taken_refunded', 'payment_incomplete', 'invalid_payment'];
 
 const toKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -63,10 +51,6 @@ export default function BookingForm({
   const [formError, setFormError] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
-  const paidIntentId = useRef<string | null>(null);
-
-  const stripe = useStripe();
-  const elements = useElements();
 
   const firstBookable = new Date(Date.now() + MIN_NOTICE_HOURS * 60 * 60 * 1000);
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
@@ -100,33 +84,6 @@ export default function BookingForm({
     onBookingsChanged();
     document.getElementById('booking')?.scrollIntoView({ behavior: 'smooth' });
   };
-
-  const finishPaidBooking = async (intentId: string) => {
-    try {
-      const result = await api.confirmBooking(intentId);
-      pendingPayment.clear();
-      paidIntentId.current = null;
-      showConfirmation(result);
-      return true;
-    } catch (err) {
-      if (FINAL_ERRORS.includes(errorCode(err))) {
-        pendingPayment.clear();
-        paidIntentId.current = null;
-        throw err;
-      }
-      return false;
-    }
-  };
-
-  // Finish a booking that was paid for in an earlier visit.
-  useEffect(() => {
-    const id = pendingPayment.get();
-    if (!id || reschedulingAppointment) return;
-    paidIntentId.current = id;
-    finishPaidBooking(id).catch((err) => {
-      if (errorCode(err) === 'slot_taken_refunded') setFormError(errorText(err));
-    });
-  }, []);
 
   // When moving a booking, its own current time does not count as taken.
   const busyForMe = useMemo(() => {
@@ -177,7 +134,7 @@ export default function BookingForm({
   });
 
   const handleSlotGone = (err: unknown) => {
-    if (!['slot_unavailable', 'slot_taken_refunded'].includes(errorCode(err))) return;
+    if (errorCode(err) !== 'slot_unavailable') return;
     setBookingStep('form');
     setSelectedTimeSlot(null);
     onBookingsChanged();
@@ -212,25 +169,12 @@ export default function BookingForm({
     }
   };
 
-  const handleConfirmPayment = async (e: React.FormEvent) => {
+  const handleBook = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
     setIsProcessing(true);
     try {
-      if (!paidIntentId.current) {
-        const card = elements?.getElement(CardElement);
-        if (!stripe || !card) return setFormError(t.errors.network);
-
-        const { clientSecret } = await api.startPayment({ ...request(), name, email, phone, notes, lang });
-        const payment = await stripe.confirmCardPayment(clientSecret, {
-          payment_method: { card, billing_details: { name, email, phone } },
-        });
-        // Stripe's own message explains declined cards best.
-        if (payment.error) return setFormError(payment.error.message || t.errors.payment_incomplete);
-        paidIntentId.current = payment.paymentIntent.id;
-        pendingPayment.set(payment.paymentIntent.id);
-      }
-      if (!(await finishPaidBooking(paidIntentId.current))) setFormError(t.errors.paid_not_saved);
+      showConfirmation(await api.book({ ...request(), name, email, phone, notes, lang }));
     } catch (err) {
       handleSlotGone(err);
       setFormError(errorText(err));
@@ -272,7 +216,7 @@ export default function BookingForm({
       `DTSTAMP:${dtStamp}`,
       `DESCRIPTION:${confirmedBooking.style.name}${confirmedBooking.selectedServiceOption ? ' (' + confirmedBooking.selectedServiceOption.label + ')' : ''}${confirmedBooking.wantsWispySet ? ' + Wispy' : ''}\\nBooking ${confirmedBooking.id}`,
       `LOCATION:${(confirmedBooking.address || 'NashGlam Lashes, Terrebonne, QC').replace(/,/g, '\\,')}`,
-      'STATUS:CONFIRMED',
+      `STATUS:${confirmedBooking.status === 'awaiting-deposit' ? 'TENTATIVE' : 'CONFIRMED'}`,
       'END:VEVENT',
       'END:VCALENDAR'
     ].join('\r\n');
@@ -288,6 +232,7 @@ export default function BookingForm({
     URL.revokeObjectURL(url);
   };
 
+  const awaiting = confirmedBooking?.status === 'awaiting-deposit';
   const activeProduct = selectedProduct || LASH_PRODUCTS[0];
   const computedPrice = quote(activeProduct.id, selectedServiceOptionId ?? 'full', wantsWispySet)?.total ?? activeProduct.price;
   const deposit = showMoney(settings.depositAmount, lang);
@@ -334,7 +279,7 @@ export default function BookingForm({
               )}
             </div>
 
-            <form onSubmit={bookingStep === 'form' ? handleProceedToDeposit : handleConfirmPayment} className="space-y-6">
+            <form onSubmit={bookingStep === 'form' ? handleProceedToDeposit : handleBook} className="space-y-6">
               
               {bookingStep === 'form' ? (
                 <>
@@ -820,35 +765,13 @@ export default function BookingForm({
                       <p className="font-sans font-light leading-normal" dangerouslySetInnerHTML={{ __html: b.depositText(deposit) }} />
                     </div>
 
-                    {/* Card inputs */}
-                    <div className={`p-4.5 rounded-xl border max-w-md mx-auto space-y-3 ${
+                    <div className={`p-5 rounded-xl border text-sm leading-relaxed space-y-2 ${
                       isDarkMode ? 'bg-stone-900/60 border-stone-800' : 'bg-stone-50 border-stone-200'
                     }`}>
-                      <span className="text-xl font-bold font-sans text-pink-500 block tracking-widest uppercase text-center mb-2">{b.secureCheckout} · {deposit}</span>
-                      
-                      <div className={`p-4 border rounded-xl transition-all ${
-                        isDarkMode
-                          ? 'bg-stone-950 border-stone-800 focus-within:border-pink-500'
-                          : 'bg-white border-stone-200 focus-within:border-pink-500'
-                      }`}>
-                        <CardElement options={{
-                          style: {
-                            base: {
-                              color: isDarkMode ? '#f5f5f4' : '#292524',
-                              fontFamily: 'monospace',
-                              fontSmoothing: 'antialiased',
-                              fontSize: '14px',
-                              '::placeholder': {
-                                color: isDarkMode ? '#78716c' : '#a8a29e',
-                              },
-                            },
-                            invalid: {
-                              color: '#ef4444',
-                              iconColor: '#ef4444',
-                            },
-                          },
-                        }} />
-                      </div>
+                      <h4 className="font-bold text-pink-500">{b.payTitle(deposit)}</h4>
+                      <ol className="list-decimal pl-5 space-y-1">
+                        {b.paySteps.map((step) => <li key={step}>{step}</li>)}
+                      </ol>
                     </div>
                   </div>
 
@@ -880,7 +803,7 @@ export default function BookingForm({
 
                     <button
                       type="submit"
-                      disabled={!stripe || isProcessing}
+                      disabled={isProcessing}
                       className="px-8 py-3.5 bg-pink-600 hover:bg-pink-700 border border-transparent rounded-xl text-xs font-sans font-bold tracking-widest text-white hover:shadow-md transition-all active:scale-95 cursor-pointer flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <span>{isProcessing ? b.processing : b.getBooked}</span>
@@ -909,7 +832,7 @@ export default function BookingForm({
             </div>
 
             <h3 className={`font-serif text-2xl font-bold block text-center ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>
-              {b.appointmentConfirmed}
+              {awaiting ? b.timeHeld : b.appointmentConfirmed}
             </h3>
             <p className={`font-sans text-xs text-center mt-1 max-w-sm ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>
               {emailSent && (
@@ -917,6 +840,23 @@ export default function BookingForm({
               )}
               {b.voucherRead} {b.saveVoucher}
             </p>
+
+            {confirmedBooking.payTo && (
+              <div className={`w-full max-w-sm mt-6 p-5 rounded-2xl border-2 border-pink-500 text-sm space-y-3 ${isDarkMode ? 'bg-stone-950' : 'bg-white'}`}>
+                <h4 className="font-bold text-pink-500">{b.payTitle(showMoney(confirmedBooking.depositAmount ?? 25, lang))}</h4>
+                <dl className="space-y-2">
+                  <div>
+                    <dt className="text-xs text-stone-500">{b.payTo}</dt>
+                    <dd className="font-bold break-all select-all">{confirmedBooking.payTo}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-stone-500">{b.payMessage}</dt>
+                    <dd className="font-bold select-all">{confirmedBooking.id}</dd>
+                  </div>
+                </dl>
+                <p className="text-xs leading-relaxed text-stone-500">{b.payAfter}</p>
+              </div>
+            )}
 
             {/* Voucher */}
             <div className={`w-full max-w-sm border rounded-2xl shadow-md overflow-hidden font-mono mt-6 relative transition-colors ${
@@ -936,7 +876,7 @@ export default function BookingForm({
                   </div>
                   <div className="text-right">
                     <span className="bg-emerald-100 text-emerald-800 font-bold py-1 px-2 rounded-full uppercase text-[8px] tracking-widest text-emerald-500 inline-block">
-                      {b.paidDeposit}
+                      {awaiting ? b.awaitingDeposit : b.paidDeposit}
                     </span>
                   </div>
                 </div>
@@ -968,7 +908,7 @@ export default function BookingForm({
                 {/* Address */}
                 <div className="space-y-1 text-xs">
                   <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.address}</span>
-                  <div className={`font-medium ${isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{confirmedBooking.address || b.addressLater}</div>
+                  <div className={`font-medium ${isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{confirmedBooking.address || (awaiting ? b.addressAfterDeposit : b.addressLater)}</div>
                 </div>
 
                 {/* Client */}
@@ -986,7 +926,7 @@ export default function BookingForm({
                     <span className={`font-semibold ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>{showMoney(confirmedBooking.totalPrice, lang)}</span>
                   </div>
                   <div className="flex justify-between font-mono text-emerald-500 text-[11px]">
-                    <span>{b.depositPaid}</span>
+                    <span>{awaiting ? b.depositToSend : b.depositPaid}</span>
                     <span className="font-bold">-{showMoney(confirmedBooking.depositAmount ?? 25, lang)}</span>
                   </div>
                   <div className={`flex justify-between font-mono text-[11px] border-t pt-1 border-dashed ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>

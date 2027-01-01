@@ -4,6 +4,8 @@ import { getSlots, isValidKey, keyToLabel, labelToKey, normalizeSettings, overla
 import { db } from './clients.js';
 import { ApiError } from './http.js';
 
+export const AWAITING_DEPOSIT = 'awaiting-deposit';
+
 export const isActive = (a) => a.status !== 'cancelled' && a.status !== 'no-show';
 
 export const phoneDigits = (phone) => String(phone ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
@@ -39,10 +41,20 @@ export function requireOpenSlot(dateKey, time, settings, busy) {
   if (!ok) throw new ApiError(409, 'slot_unavailable');
 }
 
-/** Must run inside a transaction so two clients can never take the same time. */
-export async function slotIsTaken(tx, dateKey, time, ignoreId) {
+/**
+ * Returns the booking that clashes with this time, if any.
+ * Must run inside a transaction so two clients can never take the same time.
+ */
+export async function findClash(tx, dateKey, time, ignoreId) {
   const snap = await tx.get(db().collection('appointments').where('date', '==', keyToLabel(dateKey)));
-  return snap.docs.some((d) => d.id !== ignoreId && isActive(d.data()) && overlaps(d.data().timeSlot, time));
+  const clash = snap.docs.find((d) => d.id !== ignoreId && isActive(d.data()) && overlaps(d.data().timeSlot, time));
+  return clash ? { ...clash.data(), id: clash.id } : null;
+}
+
+// Clients prove who they are with the email AND phone number used to book.
+export function ownedBy(a, email, phone) {
+  return String(a.customerEmail ?? '').trim().toLowerCase() === email.toLowerCase()
+    && phoneDigits(a.customerPhone) === phoneDigits(phone);
 }
 
 export const styleFields = (q, wispy) => ({
@@ -65,5 +77,8 @@ export const publicView = (a) => ({
   customerPhone: a.customerPhone,
   totalPrice: a.totalPrice,
   depositAmount: a.depositAmount ?? 25,
-  address: process.env.STUDIO_ADDRESS || null,
+  status: a.status ?? 'confirmed',
+  // The home address is private until the deposit is in.
+  address: (a.status !== AWAITING_DEPOSIT && process.env.STUDIO_ADDRESS) || null,
+  payTo: (a.status === AWAITING_DEPOSIT && process.env.ETRANSFER_EMAIL) || null,
 });

@@ -20,6 +20,18 @@ Open `/#admin` (or click the copyright line three times) and sign in. Set openin
 
 A new booking holds the time as *Awaiting deposit*. When the e-Transfer arrives (the client writes the booking number in the message), press **Deposit received**. That confirms the booking and lets the client see the studio address. If the money never comes, press **Cancel** to free the time.
 
+### Automatic deposit confirmation (Gmail)
+
+`scripts/gmail-deposits.gs` checks Gmail every 5 minutes for Interac deposit emails and confirms the matching booking. Requirements: e-Transfer emails arrive in that Gmail account, and **Autodeposit** is on at the bank.
+
+1. Set `DEPOSIT_SECRET` in Vercel and redeploy.
+2. Signed in to that Gmail account, open <https://script.google.com>, create a project and paste in the script.
+3. Project Settings > Script properties: add `SITE_URL` (`https://nashglam-lashes.vercel.app`) and `DEPOSIT_SECRET` (same value as Vercel).
+4. Run `checkSetup` and allow access. The log shows what it would do with recent Interac emails, without confirming anything.
+5. If the results look right, run `start`. Run `stop` to turn it off.
+
+The script emails you when a deposit needs a look: no booking number, too little money, or a cancelled booking.
+
 ## Where things are
 
 | What | Where |

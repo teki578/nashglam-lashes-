@@ -20,7 +20,7 @@ export function route(methods) {
       const handler = methods[req.method];
       if (!handler) throw new ApiError(405, 'method_not_allowed');
       const body = req.body && typeof req.body === 'object' ? req.body : {};
-      sendJson(res, 200, await handler(body, res));
+      sendJson(res, 200, await handler(body, res, req));
     } catch (err) {
       if (err instanceof ApiError) return sendJson(res, err.status, { error: err.code });
       console.error(req.url, err);

@@ -8,6 +8,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 const COPY = {
   en: {
     booked: 'Your time is held, please send your deposit',
+    confirmed: 'Your deposit is received and your lash appointment is confirmed',
     rescheduled: 'Your lash appointment has been moved',
     cancelled: 'Your lash appointment is cancelled',
     hi: 'Hi', service: 'Service', date: 'Date', time: 'Time', address: 'Address', id: 'Booking number',
@@ -16,6 +17,7 @@ const COPY = {
   },
   fr: {
     booked: 'Votre créneau est réservé, veuillez envoyer votre dépôt',
+    confirmed: 'Votre dépôt est reçu et votre rendez-vous cils est confirmé',
     rescheduled: 'Votre rendez-vous cils a été déplacé',
     cancelled: 'Votre rendez-vous cils est annulé',
     hi: 'Bonjour', service: 'Service', date: 'Date', time: 'Heure', address: 'Adresse', id: 'Numéro de réservation',

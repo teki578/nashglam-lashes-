@@ -13,7 +13,8 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July',
 
 /**
  * @typedef {{ open: boolean, start: string, end: string }} DayHours
- * @typedef {{ weeklyHours: Record<number, DayHours>, blockedDates: string[], depositAmount: number }} Settings
+ * @typedef {{ weeklyHours: Record<number, DayHours>, blockedDates: string[], dateHours: Record<string, DayHours>, depositAmount: number }} Settings
+ *   dateHours holds hours for single dates (YYYY-MM-DD) and wins over weeklyHours; blockedDates wins over both.
  * @typedef {{ date: string, time: string }} Busy  date is YYYY-MM-DD, time is "02:30 PM"
  */
 
@@ -27,6 +28,7 @@ export const DEFAULT_SETTINGS = {
     6: { open: false, start: '10:00', end: '14:00' },
   },
   blockedDates: [],
+  dateHours: {},
   depositAmount: 25,
 };
 
@@ -39,6 +41,7 @@ export function normalizeSettings(data) {
   return {
     weeklyHours: { ...DEFAULT_SETTINGS.weeklyHours, ...(data?.weeklyHours ?? {}) },
     blockedDates: Array.isArray(data?.blockedDates) ? data.blockedDates : [],
+    dateHours: { ...(data?.dateHours ?? {}) },
     depositAmount: deposit >= 1 ? deposit : DEFAULT_SETTINGS.depositAmount,
   };
 }
@@ -110,6 +113,18 @@ export function overlaps(a, b) {
 }
 
 /**
+ * The opening hours on one date, or null when the studio is closed.
+ * @param {string} key
+ * @param {Settings} settings
+ * @returns {DayHours | null}
+ */
+export function getDayHours(key, settings) {
+  if (settings.blockedDates.includes(key)) return null;
+  const day = settings.dateHours[key] ?? settings.weeklyHours[new Date(`${key}T00:00:00Z`).getUTCDay()];
+  return day?.open && day.start && day.end ? day : null;
+}
+
+/**
  * @param {string} key
  * @param {Settings} settings
  * @param {Busy[]} busy
@@ -117,9 +132,8 @@ export function overlaps(a, b) {
  * @returns {{ time: string, available: boolean }[]}
  */
 export function getSlots(key, settings, busy, now = Date.now()) {
-  if (settings.blockedDates.includes(key)) return [];
-  const day = settings.weeklyHours[new Date(`${key}T00:00:00Z`).getUTCDay()];
-  if (!day?.open || !day.start || !day.end) return [];
+  const day = getDayHours(key, settings);
+  if (!day) return [];
 
   const toMins = (/** @type {string} */ s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
   const taken = busy.filter((b) => b.date === key);

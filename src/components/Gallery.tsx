@@ -19,8 +19,8 @@ export default function Gallery({ isDarkMode }: { isDarkMode: boolean }) {
   const { t } = useLanguage();
   const g = t.gallery;
   return (
-    <div className="space-y-12">
-      <SectionHeading badge={g.badge} title={g.title} subtitle={g.subtitle} isDarkMode={isDarkMode} />
+    <div className="space-y-8">
+      <SectionHeading title={g.title} subtitle={g.subtitle} isDarkMode={isDarkMode} />
       <div className="grid grid-cols-2 md:grid-cols-5 auto-rows-[11rem] sm:auto-rows-[15rem] gap-3">
         {PHOTOS.map((src, i) => (
           <img
@@ -31,18 +31,10 @@ export default function Gallery({ isDarkMode }: { isDarkMode: boolean }) {
             className={`w-full h-full object-cover rounded-xl ${i === 0 ? 'col-span-2 row-span-2' : ''}`}
           />
         ))}
-        {/* Fills the last spaces in the grid */}
-        <a
-          href={INSTAGRAM_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`col-span-2 md:col-span-5 md:h-16 self-start h-full flex items-center justify-center gap-2 rounded-xl border text-sm font-semibold transition-colors hover:text-pink-500 ${
-            isDarkMode ? 'border-stone-800 bg-stone-950/60' : 'border-stone-200 bg-white'
-          }`}
-        >
-          <Instagram className="w-4 h-4 text-pink-500" aria-hidden /> {g.more}
-        </a>
       </div>
+      <a href={INSTAGRAM_URL} target="_blank" rel="noopener noreferrer" className="mx-auto w-fit flex items-center gap-2 text-sm font-semibold hover:text-pink-500">
+        <Instagram className="w-4 h-4 text-pink-500" aria-hidden /> {g.more}
+      </a>
     </div>
   );
 }

@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { Calendar, User, Phone, Mail, Clock, MessageSquare, CheckCircle, Award, ArrowRight, CornerDownRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar, User, Phone, Mail, Clock, MessageSquare, CheckCircle, ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import { quote, WISPY_PRICE } from '../../shared/catalog.js';
 import { getSlots, keyToLabel, labelToKey, MIN_NOTICE_HOURS, parseTime, toUtcMs, type Busy, type Settings } from '../../shared/schedule.js';
 import { api, BookingResult, errorCode } from '../api';
@@ -13,6 +13,7 @@ import { LASH_PRODUCTS } from '../data';
 import { showDate, showMoney, showTime } from '../format';
 import { useLanguage } from '../i18n/LanguageContext';
 import { LashProduct, Appointment } from '../types';
+import PriceSummary from './PriceSummary';
 
 const toKey = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -23,6 +24,8 @@ interface BookingFormProps {
   availabilityError: string | null;
   onBookingsChanged: () => void;
   selectedProduct: LashProduct | null;
+  selectedOptionId: string | null; // full set or one of the refills
+  onSelectOption: (optionId: string | null) => void;
   onSelectProduct: (product: LashProduct | null) => void;
   isDarkMode?: boolean;
   reschedulingAppointment?: Appointment | null;
@@ -35,6 +38,8 @@ export default function BookingForm({
   availabilityError,
   onBookingsChanged,
   selectedProduct,
+  selectedOptionId,
+  onSelectOption,
   onSelectProduct,
   isDarkMode = false,
   reschedulingAppointment,
@@ -57,7 +62,6 @@ export default function BookingForm({
   const [currentYear, setCurrentYear] = useState(firstBookable.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(firstBookable.getMonth());
   const [selectedTimeSlot, setSelectedTimeSlot] = useState<string | null>(null);
-  const [selectedServiceOptionId, setSelectedServiceOptionId] = useState<string | null>(reschedulingAppointment?.selectedServiceOption?.id ?? null);
   const [wantsWispySet, setWantsWispySet] = useState(!!reschedulingAppointment?.wantsWispySet);
 
   const [name, setName] = useState('');
@@ -71,7 +75,7 @@ export default function BookingForm({
 
   useEffect(() => {
     setFormError(null);
-  }, [selectedProduct, selectedServiceOptionId, wantsWispySet, selectedDate, name, email, phone]);
+  }, [selectedProduct, selectedOptionId, wantsWispySet, selectedDate, name, email, phone]);
 
   useEffect(() => {
     if (!reschedulingAppointment) return;
@@ -127,7 +131,7 @@ export default function BookingForm({
 
   const request = () => ({
     serviceId: selectedProduct!.id,
-    optionId: selectedServiceOptionId!,
+    optionId: selectedOptionId!,
     wispy: wantsWispySet,
     date: toKey(selectedDate!),
     time: selectedTimeSlot!,
@@ -144,7 +148,7 @@ export default function BookingForm({
     e.preventDefault();
     setFormError(null);
     if (!selectedProduct) return setFormError(b.alertSelectProduct);
-    if (!selectedServiceOptionId) return setFormError(b.alertService);
+    if (!selectedOptionId) return setFormError(b.alertService);
     if (!selectedDate || !activeTimeSlots.some((s) => s.time === selectedTimeSlot && s.available)) return setFormError(b.alertDate);
     if (reschedulingAppointment) return void handleReschedule(reschedulingAppointment);
 
@@ -188,7 +192,7 @@ export default function BookingForm({
     setBookingStep('form');
     setSelectedDate(null);
     setSelectedTimeSlot(null);
-    setSelectedServiceOptionId(null);
+    onSelectOption(null);
     setWantsWispySet(false);
     setNotes('');
   };
@@ -234,9 +238,14 @@ export default function BookingForm({
 
   const awaiting = confirmedBooking?.status === 'awaiting-deposit';
   const activeProduct = selectedProduct || LASH_PRODUCTS[0];
-  const computedPrice = quote(activeProduct.id, selectedServiceOptionId ?? 'full', wantsWispySet)?.total ?? activeProduct.price;
+  const computedPrice = quote(activeProduct.id, selectedOptionId ?? 'full', wantsWispySet)?.total ?? activeProduct.price;
   const deposit = showMoney(settings.depositAmount, lang);
-  const activeOption = activeProduct.serviceOptions?.find((o) => o.id === selectedServiceOptionId);
+  // The full-set price, until the client picks a refill for this style.
+  const cardOption = (p: LashProduct) =>
+    (selectedProduct?.id === p.id && p.serviceOptions?.find((o) => o.id === selectedOptionId)) || p.serviceOptions![0];
+  const serviceLabel = (style: { id: string; name: string }, option?: { id: string; label: string } | null, wispy?: boolean) =>
+    `${productName(style)}${option ? ` – ${optionLabel(option)}` : ''}${wispy ? ' + Wispy' : ''}`;
+  const activeOption = activeProduct.serviceOptions?.find((o) => o.id === selectedOptionId);
 
   return (
     <div className={`transition-all duration-300 border rounded-2xl p-6 sm:p-10 shadow-sm ${
@@ -256,27 +265,12 @@ export default function BookingForm({
             className="space-y-6"
           >
             <div className={`border-b pb-4 space-y-2 ${isDarkMode ? 'border-stone-800' : 'border-stone-200/60'}`}>
-              <span className="text-xs font-mono font-medium tracking-widest text-pink-500 uppercase">
-                {b.badge}
-              </span>
               <h2 className={`font-serif text-2xl sm:text-3xl font-medium ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>
                 {reschedulingAppointment ? b.titleReschedule : (bookingStep === 'form' ? b.titleForm : b.titleDeposit)}
               </h2>
               <p className={`font-sans text-xs sm:text-sm ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>
-                {reschedulingAppointment ? b.descReschedule : bookingStep === 'form' ? b.descForm : b.descDeposit(deposit)}
+                {reschedulingAppointment ? b.descReschedule : bookingStep === 'form' ? b.descForm : b.descDeposit}
               </p>
-              {bookingStep === 'form' && (
-                <div className={`inline-flex items-center space-x-1.5 py-1.5 px-3 rounded-full text-[10px] font-mono font-semibold tracking-widest border ${
-                  isDarkMode
-                    ? 'bg-amber-950/30 border-amber-800/40 text-amber-400'
-                    : 'bg-amber-50 border-amber-200 text-amber-700'
-                }`}>
-                  <Clock className="w-3 h-3 shrink-0" />
-                  <span>
-                    {b.noticeBadge}
-                  </span>
-                </div>
-              )}
             </div>
 
             <form onSubmit={bookingStep === 'form' ? handleProceedToDeposit : handleBook} className="space-y-6">
@@ -285,7 +279,7 @@ export default function BookingForm({
                 <>
                   {/* 1. SELECT SERVICE TREATMENT */}
                   <div className="space-y-2">
-                    <label className={`text-xs font-semibold tracking-widest block ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>
+                    <label className={`text-base font-semibold block ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>
                       {b.step1} <span className="text-pink-500">*</span>
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -296,10 +290,10 @@ export default function BookingForm({
                             onClick={() => {
                               if (selectedProduct?.id === p.id) {
                                 onSelectProduct(null);
-                                setSelectedServiceOptionId(null);
+                                onSelectOption(null);
                               } else {
                                 onSelectProduct(p);
-                                setSelectedServiceOptionId(null);
+                                onSelectOption(null);
                               }
                             }}
                             className={`flex items-center justify-between p-3.5 border rounded-xl transition-all text-left cursor-pointer ${
@@ -313,17 +307,17 @@ export default function BookingForm({
                             }`}
                           >
                             <div>
-                              <span className={`text-xs font-bold font-serif block ${selectedProduct?.id === p.id ? 'text-pink-500' : isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{productName(p)}</span>
-                              <span className="text-[10px] font-mono mt-0.5 text-stone-400 block uppercase">
+                              <span className={`text-base font-bold font-serif block ${selectedProduct?.id === p.id ? 'text-pink-500' : isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{productName(p)}</span>
+                              <span className="text-xs font-mono mt-0.5 text-stone-400 block uppercase">
                                 {p.durationMin} {b.mins}
                               </span>
                             </div>
-                            <span className={`text-sm font-bold ${selectedProduct?.id === p.id ? 'text-pink-500' : isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{showMoney(p.price, lang)}</span>
+                            <span className={`text-base font-bold text-right ${selectedProduct?.id === p.id ? 'text-pink-500' : isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{showMoney(cardOption(p).price, lang)}<span className="block text-xs font-normal opacity-70">{optionLabel(cardOption(p))}</span></span>
                           </button>
                           
                           {selectedProduct?.id === p.id && p.serviceOptions && (
                             <div className="pl-4 pr-1 py-1 space-y-2 border-l-2 border-pink-500/30 ml-2 animate-in fade-in slide-in-from-top-2 duration-200">
-                              <label className={`text-[9px] uppercase font-bold tracking-widest block ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>
+                              <label className={`text-sm font-semibold block ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>
                                 {b.serviceType} <span className="text-pink-500">*</span>
                               </label>
                               <div className="flex flex-col space-y-1.5">
@@ -333,20 +327,20 @@ export default function BookingForm({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      if (selectedServiceOptionId === opt.id) {
-                                        setSelectedServiceOptionId(null);
+                                      if (selectedOptionId === opt.id) {
+                                        onSelectOption(null);
                                       } else {
-                                        setSelectedServiceOptionId(opt.id);
+                                        onSelectOption(opt.id);
                                       }
                                     }}
                                     className={`flex items-center justify-between p-2.5 border rounded-lg transition-all text-left cursor-pointer ${
-                                      selectedServiceOptionId === opt.id
+                                      selectedOptionId === opt.id
                                         ? isDarkMode ? 'border-pink-500 bg-pink-950/30 text-pink-400' : 'border-pink-500 bg-pink-50 text-pink-600'
                                         : isDarkMode ? 'border-stone-800 bg-stone-900/50 text-stone-400' : 'border-stone-200 bg-stone-50 text-stone-600'
                                     }`}
                                   >
-                                    <span className="text-[10px] font-semibold tracking-wide">{optionLabel(opt)}</span>
-                                    <span className="text-[10px] font-bold">{showMoney(opt.price, lang)}</span>
+                                    <span className="text-sm font-medium">{optionLabel(opt)}</span>
+                                    <span className="text-sm font-bold">{showMoney(opt.price, lang)}</span>
                                   </button>
                                 ))}
                               </div>
@@ -363,10 +357,10 @@ export default function BookingForm({
                                       className="accent-pink-500 w-4 h-4 rounded cursor-pointer"
                                     />
                                     <div className="flex-1 flex justify-between items-center">
-                                      <span className={`text-[10px] font-semibold tracking-wide ${wantsWispySet ? (isDarkMode ? 'text-pink-400' : 'text-pink-600') : (isDarkMode ? 'text-stone-300' : 'text-stone-700')}`}>
+                                      <span className={`text-sm font-medium ${wantsWispySet ? (isDarkMode ? 'text-pink-400' : 'text-pink-600') : (isDarkMode ? 'text-stone-300' : 'text-stone-700')}`}>
                                         {b.addWispy}
                                       </span>
-                                      <span className={`text-[10px] font-bold ${wantsWispySet ? (isDarkMode ? 'text-pink-400' : 'text-pink-600') : 'text-stone-400'}`}>+{showMoney(WISPY_PRICE, lang)}</span>
+                                      <span className={`text-sm font-bold ${wantsWispySet ? (isDarkMode ? 'text-pink-400' : 'text-pink-600') : 'text-stone-400'}`}>+{showMoney(WISPY_PRICE, lang)}</span>
                                     </div>
                                   </label>
                                 </div>
@@ -384,7 +378,7 @@ export default function BookingForm({
                     {/* Monthly calendar grid */}
                     <div className="space-y-2 lg:col-span-7">
                       <div className="flex items-center justify-between">
-                        <label className={`text-xs font-semibold tracking-widest flex items-center space-x-1 ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>
+                        <label className={`text-base font-semibold flex items-center space-x-1 ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>
                           <Calendar className="w-4 h-4 text-pink-500" />
                           <span>{b.step2} <span className="text-pink-500">*</span></span>
                         </label>
@@ -394,7 +388,7 @@ export default function BookingForm({
                           value={selectedDate ? toKey(selectedDate) : ''}
                           onChange={handleManualDateChange}
                           min={toKey(firstBookable)}
-                          className={`text-[10px] font-mono tracking-widest px-2.5 py-1.5 border rounded-lg outline-none transition-all cursor-pointer ${
+                          className={`hidden sm:block text-xs font-mono tracking-widest px-2.5 py-1.5 border rounded-lg outline-none transition-all cursor-pointer ${
                             isDarkMode 
                               ? 'bg-stone-900 border-stone-800 text-stone-300 focus:border-pink-500' 
                               : 'bg-white border-stone-200 text-stone-700 focus:border-pink-500 shadow-2xs'
@@ -405,7 +399,7 @@ export default function BookingForm({
                       <div className={`p-4 rounded-xl border ${isDarkMode ? 'bg-stone-950/65 border-stone-800/85' : 'bg-white border-stone-200'} shadow-2xs`}>
                         {/* Month navigation header */}
                         <div className="flex items-center justify-between pb-3.5 pt-0.5">
-                          <span className={`text-[11px] font-mono tracking-widest font-bold uppercase ${isDarkMode ? 'text-pink-400' : 'text-pink-600'}`}>
+                          <span className={`text-xs font-mono tracking-widest font-bold uppercase ${isDarkMode ? 'text-pink-400' : 'text-pink-600'}`}>
                             {b.months[currentMonth]} {currentYear}
                           </span>
                           <div className="flex space-x-1.5">
@@ -448,7 +442,7 @@ export default function BookingForm({
                         </div>
 
                         {/* Weekday row */}
-                        <div className="grid grid-cols-7 gap-1 text-center font-mono text-[9px] font-bold tracking-wider text-stone-400 uppercase border-b pb-2 mb-2.5 border-dashed border-stone-800/20 dark:border-stone-800/60">
+                        <div className="grid grid-cols-7 gap-1 text-center font-mono text-xs font-bold tracking-wider text-stone-400 uppercase border-b pb-2 mb-2.5 border-dashed border-stone-800/20 dark:border-stone-800/60">
                           {b.weekdays.map(d => <span key={d}>{d}</span>)}
                         </div>
 
@@ -520,12 +514,7 @@ export default function BookingForm({
                                   {isToday && !isSelected && (
                                     <span className="absolute bottom-1 w-1 h-1 rounded-full bg-pink-500 animate-pulse" />
                                   )}
-                                  {isSelected && (
-                                    <span className="text-[8px] font-mono leading-none opacity-80">
-                                      {b.monthsShort[cellDate.getMonth()]}
-                                    </span>
-                                  )}
-                                  <span className={isSelected ? "font-bold text-xs" : "text-xs"}>
+                                  <span className={isSelected ? "font-bold text-sm" : "text-sm"}>
                                     {cellDayNum}
                                   </span>
                                 </button>
@@ -538,7 +527,7 @@ export default function BookingForm({
 
                     {/* Time slots */}
                     <div className="space-y-2 lg:col-span-5">
-                      <label className={`text-xs font-semibold tracking-widest flex items-center space-x-1 ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>
+                      <label className={`text-base font-semibold flex items-center space-x-1 ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>
                         <Clock className="w-4 h-4 text-pink-500" />
                         <span>{b.step3} <span className="text-pink-500">*</span></span>
                       </label>
@@ -564,7 +553,7 @@ export default function BookingForm({
                                 setSelectedTimeSlot(slot.time);
                               }
                             }}
-                            className={`py-3 px-1 border text-center rounded-xl text-[11px] font-mono font-medium transition-all ${
+                            className={`py-3 px-1 border text-center rounded-xl text-sm font-medium transition-all ${
                               !slot.available
                                 ? isDarkMode
                                   ? 'bg-stone-800/40 border-stone-800/70 text-stone-600 line-through cursor-not-allowed opacity-40'
@@ -589,7 +578,7 @@ export default function BookingForm({
                   {/* 3. CLIENT CONTACT FORMS */}
                   {!reschedulingAppointment && (
                   <div className="space-y-3 pt-2">
-                    <label className={`text-xs font-semibold tracking-widest block ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>
+                    <label className={`text-base font-semibold block ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>
                       {b.step4} <span className="text-pink-500">*</span>
                     </label>
                     
@@ -606,7 +595,7 @@ export default function BookingForm({
                           placeholder={b.namePlaceholder}
                           value={name}
                           onChange={(e) => setName(e.target.value)}
-                          className={`w-full border rounded-xl py-3 pl-10 pr-4 text-xs outline-none focus:ring-1 focus:ring-pink-500 hover:border-stone-300 transition-all font-medium ${
+                          className={`w-full border rounded-xl py-3 pl-10 pr-4 text-base sm:text-sm outline-none focus:ring-1 focus:ring-pink-500 hover:border-stone-300 transition-all font-medium ${
                             isDarkMode
                               ? 'bg-stone-950 border-stone-800 text-stone-100 placeholder-stone-500 focus:border-pink-500'
                               : 'bg-white border-stone-200 text-stone-800 hover:border-stone-300 focus:border-pink-600'
@@ -626,7 +615,7 @@ export default function BookingForm({
                           placeholder={b.emailPlaceholder}
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
-                          className={`w-full border rounded-xl py-3 pl-10 pr-4 text-xs outline-none focus:ring-1 focus:ring-pink-500 hover:border-stone-300 transition-all font-medium ${
+                          className={`w-full border rounded-xl py-3 pl-10 pr-4 text-base sm:text-sm outline-none focus:ring-1 focus:ring-pink-500 hover:border-stone-300 transition-all font-medium ${
                             isDarkMode
                               ? 'bg-stone-950 border-stone-800 text-stone-100 placeholder-stone-500 focus:border-pink-500'
                               : 'bg-white border-stone-200 text-stone-800 hover:border-stone-300 focus:border-pink-600'
@@ -646,7 +635,7 @@ export default function BookingForm({
                           placeholder={b.phonePlaceholder}
                           value={phone}
                           onChange={(e) => setPhone(e.target.value)}
-                          className={`w-full border rounded-xl py-3 pl-10 pr-4 text-xs outline-none focus:ring-1 focus:ring-pink-500 hover:border-stone-300 transition-all font-medium ${
+                          className={`w-full border rounded-xl py-3 pl-10 pr-4 text-base sm:text-sm outline-none focus:ring-1 focus:ring-pink-500 hover:border-stone-300 transition-all font-medium ${
                             isDarkMode
                               ? 'bg-stone-950 border-stone-800 text-stone-100 placeholder-stone-500 focus:border-pink-500'
                               : 'bg-white border-stone-200 text-stone-800 hover:border-stone-300 focus:border-pink-600'
@@ -666,7 +655,7 @@ export default function BookingForm({
                         value={notes}
                         onChange={(e) => setNotes(e.target.value)}
                         rows={2}
-                        className={`w-full border rounded-xl py-3 pl-10 pr-4 text-xs outline-none focus:ring-1 focus:ring-pink-500 hover:border-stone-300 transition-all font-light ${
+                        className={`w-full border rounded-xl py-3 pl-10 pr-4 text-base sm:text-sm outline-none focus:ring-1 focus:ring-pink-500 hover:border-stone-300 transition-all font-light ${
                           isDarkMode
                             ? 'bg-stone-950 border-stone-800 text-stone-100 placeholder-stone-500 focus:border-pink-500'
                             : 'bg-white border-stone-200 text-stone-800 hover:border-stone-300 focus:border-pink-600'
@@ -688,8 +677,12 @@ export default function BookingForm({
                     </div>
                   )}
 
+                  {!reschedulingAppointment && selectedProduct && activeOption && (
+                    <PriceSummary label={serviceLabel(selectedProduct, activeOption, wantsWispySet)} total={computedPrice} deposit={settings.depositAmount} isDarkMode={isDarkMode} />
+                  )}
+
                   {/* CONFIRM BUTTON */}
-                  <div className={`border-t pt-4.5 flex items-center justify-end flex-wrap gap-4 -mx-8 px-8 -mb-10 p-6 rounded-b-2xl ${
+                  <div className={`border-t pt-4.5 flex items-center justify-end flex-wrap gap-4 -mx-6 sm:-mx-10 -mb-6 sm:-mb-10 p-6 sm:px-10 rounded-b-2xl ${
                     isDarkMode 
                       ? 'bg-stone-950 border-stone-800/80 text-stone-300' 
                       : 'bg-[#fbfaf8] border-stone-200 text-stone-600'
@@ -702,7 +695,7 @@ export default function BookingForm({
                     <button
                       type="submit"
                       disabled={isProcessing}
-                      className="disabled:opacity-50 px-8 py-3.5 bg-pink-600 hover:bg-pink-700 border border-transparent rounded-xl text-xs font-sans font-bold tracking-widest text-white hover:shadow-md transition-all active:scale-95 cursor-pointer flex items-center space-x-2"
+                      className="disabled:opacity-50 px-8 py-3.5 bg-pink-600 hover:bg-pink-700 border border-transparent rounded-xl text-sm font-bold text-white hover:shadow-md transition-all active:scale-95 cursor-pointer flex items-center space-x-2"
                     >
                       <span>{isProcessing ? b.processing : reschedulingAppointment ? b.confirmReschedule : b.confirm}</span>
                       <ArrowRight className="w-4 h-4" />
@@ -717,62 +710,22 @@ export default function BookingForm({
                     type="button"
                     disabled={isProcessing}
                     onClick={() => setBookingStep('form')}
-                    className="flex items-center space-x-1.5 text-xs text-stone-400 hover:text-pink-500 transition-colors cursor-pointer font-bold uppercase tracking-wider font-mono outline-none pt-1"
+                    className="flex items-center space-x-1.5 text-sm text-stone-400 hover:text-pink-500 transition-colors cursor-pointer font-semibold pt-1"
                   >
                     <span>{b.editDetails}</span>
                   </button>
 
-                  {/* BOOKING SUMMARY */}
-                  <div className={`p-5 rounded-2xl border ${isDarkMode ? 'bg-stone-950/45 border-stone-800' : 'bg-white border-stone-200'} space-y-3.5 shadow-xs`}>
-                    <h4 className="text-[10px] font-mono text-pink-500 uppercase font-extrabold tracking-widest block text-center sm:text-left">
-                      {b.reservationSummary}
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 text-xs font-sans leading-relaxed text-center sm:text-left">
-                      <div className="space-y-0.5">
-                        <span className="text-[9px] text-stone-400 font-mono tracking-wider block uppercase">{b.lashLook}</span>
-                        <span className={`font-serif font-bold block ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>
-                          {productName(activeProduct)} {activeOption && `– ${optionLabel(activeOption)}`} {wantsWispySet ? '(+ Wispy)' : ''}
-                        </span>
-                        <span className="text-[10px] text-pink-500 block font-mono font-bold">{showMoney(computedPrice, lang)}</span>
-                      </div>
-                      <div className="space-y-0.5">
-                        <span className="text-[9px] text-stone-400 font-mono tracking-wider block uppercase">{b.dateTime}</span>
-                        <span className={`font-semibold block ${isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>
-                          {selectedDate && showDate(keyToLabel(toKey(selectedDate)), lang)}
-                        </span>
-                        <span className="text-pink-500 font-mono font-bold">{selectedTimeSlot && showTime(selectedTimeSlot, lang)}</span>
-                      </div>
-                      <div className="space-y-0.5">
-                        <span className="text-[9px] text-stone-400 font-mono tracking-wider block uppercase">{b.masterStylist}</span>
-                        <span className={`font-semibold block ${isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>Nash</span>
-                        <span className="text-stone-400 block text-[10px] font-light">{b.leadStylist}</span>
-                      </div>
-                    </div>
-                  </div>
+                  <p className="text-lg font-semibold">
+                    {selectedDate && showDate(keyToLabel(toKey(selectedDate)), lang)}, {selectedTimeSlot && showTime(selectedTimeSlot, lang)}
+                  </p>
+                  <PriceSummary label={serviceLabel(activeProduct, activeOption, wantsWispySet)} total={computedPrice} deposit={settings.depositAmount} isDarkMode={isDarkMode} />
 
-                  {/* DEPOSIT POLICY */}
-                  <div className="space-y-3 pt-1">
-                    <label className={`text-xs font-semibold tracking-widest block ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>
-                      {b.pleaseRead}
-                    </label>
-                    
-                    <div className={`p-4 rounded-xl border text-xs leading-relaxed space-y-2 ${
-                      isDarkMode ? 'bg-stone-950 border-stone-800 text-stone-300' : 'bg-white border-stone-200 text-stone-600'
-                    }`}>
-                      <div className="font-extrabold text-pink-600 font-sans tracking-wider uppercase text-[10px]">
-                        {b.depositPolicy}
-                      </div>
-                      <p className="font-sans font-light leading-normal" dangerouslySetInnerHTML={{ __html: b.depositText(deposit) }} />
-                    </div>
-
-                    <div className={`p-5 rounded-xl border text-sm leading-relaxed space-y-2 ${
-                      isDarkMode ? 'bg-stone-900/60 border-stone-800' : 'bg-stone-50 border-stone-200'
-                    }`}>
-                      <h4 className="font-bold text-pink-500">{b.payTitle(deposit)}</h4>
-                      <ol className="list-decimal pl-5 space-y-1">
-                        {b.paySteps.map((step) => <li key={step}>{step}</li>)}
-                      </ol>
-                    </div>
+                  <div className="space-y-2 text-sm leading-relaxed">
+                    <h3 className="text-base font-semibold">{b.howToPay}</h3>
+                    <ol className="list-decimal pl-5 space-y-1.5">
+                      {b.paySteps.map((step) => <li key={step}>{step}</li>)}
+                    </ol>
+                    <p className={`pt-1 ${isDarkMode ? 'text-stone-400' : 'text-stone-600'}`}>{b.depositText(deposit)}</p>
                   </div>
 
                   {formError && (
@@ -788,23 +741,15 @@ export default function BookingForm({
                   )}
 
                   {/* FINAL CHECKOUT BUTTON */}
-                  <div className={`border-t pt-4.5 flex items-center justify-between flex-wrap gap-4 -mx-8 px-8 -mb-10 p-6 rounded-b-2xl ${
+                  <div className={`border-t pt-4.5 flex items-center justify-end flex-wrap gap-4 -mx-6 sm:-mx-10 -mb-6 sm:-mb-10 p-6 sm:px-10 rounded-b-2xl ${
                     isDarkMode 
                       ? 'bg-stone-950 border-stone-800/80 text-stone-300' 
                       : 'bg-[#fbfaf8] border-stone-200 text-stone-600'
                   }`}>
-                    <div className="flex items-center space-x-3 text-stone-600 text-xs">
-                      <Award className="w-8 h-8 text-pink-500 shrink-0" />
-                      <div>
-                        <span className={`font-bold block font-sans ${isDarkMode ? 'text-stone-200' : 'text-stone-900'}`}>{b.securedDeposit}</span>
-                        <span className="font-light text-[11px] block text-stone-400">{b.cashmere}</span>
-                      </div>
-                    </div>
-
                     <button
                       type="submit"
                       disabled={isProcessing}
-                      className="px-8 py-3.5 bg-pink-600 hover:bg-pink-700 border border-transparent rounded-xl text-xs font-sans font-bold tracking-widest text-white hover:shadow-md transition-all active:scale-95 cursor-pointer flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="px-8 py-3.5 bg-pink-600 hover:bg-pink-700 border border-transparent rounded-xl text-sm font-bold text-white hover:shadow-md transition-all active:scale-95 cursor-pointer flex items-center space-x-2 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <span>{isProcessing ? b.processing : b.getBooked}</span>
                       {!isProcessing && <ArrowRight className="w-4 h-4" />}
@@ -828,17 +773,17 @@ export default function BookingForm({
             <div className={`p-3 rounded-full border flex items-center justify-center mb-4 transition-colors ${
               isDarkMode ? 'bg-emerald-950/40 border-emerald-800/40' : 'bg-emerald-50 border-emerald-200'
             }`}>
-              <CheckCircle className="w-10 h-10 text-emerald-500 animate-bounce" />
+              <CheckCircle className="w-10 h-10 text-emerald-500" />
             </div>
 
             <h3 className={`font-serif text-2xl font-bold block text-center ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>
               {awaiting ? b.timeHeld : b.appointmentConfirmed}
             </h3>
-            <p className={`font-sans text-xs text-center mt-1 max-w-sm ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>
+            <p className={`text-sm text-center mt-2 max-w-sm ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>
               {emailSent && (
                 <>{b.voucherEmailSent} <span className={`font-semibold ${isDarkMode ? 'text-stone-200' : 'text-stone-700'}`}>{confirmedBooking.customerEmail}</span>. </>
               )}
-              {b.voucherRead} {b.saveVoucher}
+              {b.saveVoucher}
             </p>
 
             {confirmedBooking.payTo && (
@@ -847,123 +792,37 @@ export default function BookingForm({
                 <dl className="space-y-2">
                   <div>
                     <dt className="text-xs text-stone-500">{b.payTo}</dt>
-                    <dd className="font-bold break-all select-all">{confirmedBooking.payTo}</dd>
+                    <dd className="text-base font-bold break-all select-all">{confirmedBooking.payTo}</dd>
                   </div>
                   <div>
                     <dt className="text-xs text-stone-500">{b.payMessage}</dt>
-                    <dd className="font-bold select-all">{confirmedBooking.id}</dd>
+                    <dd className="text-base font-bold select-all">{confirmedBooking.id}</dd>
                   </div>
                 </dl>
-                <p className="text-xs leading-relaxed">{b.payHow}</p>
-                <p className="text-xs leading-relaxed text-stone-500">{b.payAfter}</p>
+                <p className="leading-relaxed">{b.payHow}</p>
+                <p className={`leading-relaxed ${isDarkMode ? 'text-stone-400' : 'text-stone-600'}`}>{b.payAfter}</p>
               </div>
             )}
 
-            {/* Voucher */}
-            <div className={`w-full max-w-sm border rounded-2xl shadow-md overflow-hidden font-mono mt-6 relative transition-colors ${
-              isDarkMode 
-                ? 'bg-stone-950 border-stone-800 text-stone-300' 
-                : 'bg-white border-stone-300/80 text-stone-800'
-            }`}>
-              <div className="absolute top-0 inset-x-0 h-2.5 bg-gradient-to-r from-pink-600 via-stone-900 to-pink-500" />
-              
-              <div className="p-5 space-y-4">
-                
-                {/* Voucher Header */}
-                <div className={`flex items-center justify-between border-b pb-3 text-[10px] ${isDarkMode ? 'border-stone-800/60' : 'border-stone-200/60'}`}>
-                  <div>
-                    <span className="font-bold block tracking-wider">{b.voucherHeader}</span>
-                    <span className="text-stone-400">{confirmedBooking.id}</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="bg-emerald-100 text-emerald-800 font-bold py-1 px-2 rounded-full uppercase text-[8px] tracking-widest text-emerald-500 inline-block">
-                      {awaiting ? b.awaitingDeposit : b.paidDeposit}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Treatment */}
-                <div className="space-y-1.5 text-xs">
-                  <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.treatmentArtist}</span>
-                  <div className={`font-serif font-bold text-sm ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>
-                    {productName(confirmedBooking.style)} {confirmedBooking.selectedServiceOption && `– ${optionLabel(confirmedBooking.selectedServiceOption)}`} {confirmedBooking.wantsWispySet ? '(+ Wispy)' : ''}
-                  </div>
-                  <div className="flex items-center text-[10px] text-stone-500 space-x-1">
-                    <CornerDownRight className="w-3.5 h-3.5 text-pink-600 shrink-0" />
-                    <span>{b.stylist} <span className={`font-semibold ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>Nash</span></span>
-                  </div>
-                </div>
-
-                {/* Date & Time */}
-                <div className={`grid grid-cols-2 gap-4 border-t border-b py-3 text-xs ${isDarkMode ? 'border-stone-800' : 'border-stone-100'}`}>
-                  <div>
-                    <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.scheduledDate}</span>
-                    <span className={`font-semibold ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>{showDate(confirmedBooking.date, lang)}</span>
-                  </div>
-                  <div>
-                    <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.arrivalTime}</span>
-                    <span className="font-semibold text-pink-600">{showTime(confirmedBooking.timeSlot, lang)}</span>
-                  </div>
-                </div>
-
-                {/* Address */}
-                <div className="space-y-1 text-xs">
-                  <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.address}</span>
-                  <div className={`font-medium ${isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{confirmedBooking.address || (awaiting ? b.addressAfterDeposit : b.addressLater)}</div>
-                </div>
-
-                {/* Client */}
-                <div className="space-y-1 text-xs">
-                  <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.guestDetails}</span>
-                  <div className={`font-medium ${isDarkMode ? 'text-stone-200' : 'text-stone-800'}`}>{confirmedBooking.customerName}</div>
-                  <div className="text-[10px] text-stone-450">{confirmedBooking.customerPhone}</div>
-                </div>
-
-                {/* Billing */}
-                <div className={`border-t pt-3 space-y-1.5 text-xs ${isDarkMode ? 'border-stone-800' : 'border-stone-100'}`}>
-                  <span className="text-[9px] text-stone-400 block tracking-widest uppercase">{b.billingSummary}</span>
-                  <div className="flex justify-between font-mono text-[11px]">
-                    <span>{b.treatmentPrice}</span>
-                    <span className={`font-semibold ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>{showMoney(confirmedBooking.totalPrice, lang)}</span>
-                  </div>
-                  <div className="flex justify-between font-mono text-emerald-500 text-[11px]">
-                    <span>{awaiting ? b.depositToSend : b.depositPaid}</span>
-                    <span className="font-bold">-{showMoney(confirmedBooking.depositAmount ?? 25, lang)}</span>
-                  </div>
-                  <div className={`flex justify-between font-mono text-[11px] border-t pt-1 border-dashed ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>
-                    <span>{b.remainingDue}</span>
-                    <span className="font-bold text-pink-500">{showMoney(confirmedBooking.totalPrice - (confirmedBooking.depositAmount ?? 25), lang)}</span>
-                  </div>
-                  <p className="text-[8px] text-pink-500 font-sans tracking-tight leading-normal font-light pt-1">
-                    {b.depositNote}
-                  </p>
-                </div>
-
-                {/* Barcode */}
-                <div className={`pt-3 border-t flex flex-col items-center ${isDarkMode ? 'border-stone-800' : 'border-stone-100'}`}>
-                  <div className="w-full h-8 flex items-end justify-between px-4">
-                    {Array.from({ length: 28 }).map((_, i) => (
-                      <div
-                        key={i}
-                        className={`rounded-xs ${isDarkMode ? 'bg-stone-300' : 'bg-stone-900'}`}
-                        style={{
-                          width: i % 3 === 0 ? '4px' : i % 5 === 0 ? '1px' : '2px',
-                          height: i % 4 === 0 ? '70%' : i % 3 === 0 ? '100%' : '85%',
-                        }}
-                      />
-                    ))}
-                  </div>
-                  <span className="text-[8px] text-stone-400 font-mono tracking-widest uppercase mt-1.5">
-                    * CONF-{confirmedBooking.id} *
-                  </span>
-                </div>
-
+            {/* Booking details */}
+            <div className="w-full max-w-sm mt-6 space-y-4 text-sm">
+              <div>
+                <p className="text-lg font-semibold">{showDate(confirmedBooking.date, lang)}, {showTime(confirmedBooking.timeSlot, lang)}</p>
+                <p className={isDarkMode ? 'text-stone-400' : 'text-stone-600'}>{b.bookingNumber} <span className="font-semibold select-all">{confirmedBooking.id}</span></p>
               </div>
+              <PriceSummary
+                label={serviceLabel(confirmedBooking.style, confirmedBooking.selectedServiceOption, confirmedBooking.wantsWispySet)}
+                total={confirmedBooking.totalPrice}
+                deposit={confirmedBooking.depositAmount ?? 25}
+                depositPaid={!awaiting}
+                isDarkMode={isDarkMode}
+              />
+              {!awaiting && <p><span className="font-semibold">{b.address}:</span> {confirmedBooking.address || b.addressLater}</p>}
             </div>
 
             <button
               onClick={handleDownloadICS}
-              className={`mt-6 inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl border text-xs font-sans font-bold tracking-widest transition-all cursor-pointer ${
+              className={`mt-6 inline-flex items-center space-x-2 px-5 py-2.5 rounded-xl border text-sm font-semibold transition-all cursor-pointer ${
                 isDarkMode 
                   ? 'bg-stone-900 border-stone-800 text-pink-400 hover:border-pink-500/50' 
                   : 'bg-white border-stone-200 text-pink-600 hover:shadow-xs hover:border-pink-500'
@@ -975,7 +834,7 @@ export default function BookingForm({
 
             <button
               onClick={handleResetAppointment}
-              className="mt-4 text-xs text-stone-500 hover:text-pink-600 font-sans tracking-wide border-b border-transparent hover:border-pink-500 pb-0.5 cursor-pointer"
+              className="mt-4 text-sm text-stone-500 hover:text-pink-600 font-sans tracking-wide border-b border-transparent hover:border-pink-500 pb-0.5 cursor-pointer"
             >
               {b.bookAnother}
             </button>

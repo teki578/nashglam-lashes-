@@ -5,7 +5,7 @@
 
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ChevronDown, Heart, ShieldCheck } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface BeautyFaqsProps {
@@ -13,7 +13,7 @@ interface BeautyFaqsProps {
 }
 
 export default function BeautyFaqs({ isDarkMode = false }: BeautyFaqsProps) {
-  const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
   const { t } = useLanguage();
   const f = t.faqs;
 
@@ -24,15 +24,9 @@ export default function BeautyFaqs({ isDarkMode = false }: BeautyFaqsProps) {
       
       {/* Header */}
       <div className="text-center space-y-1.5 max-w-xl mx-auto">
-        <div className={`inline-flex p-1.5 rounded-full border ${isDarkMode ? 'bg-pink-950/40 border-pink-800/50 text-pink-300' : 'bg-pink-50 border-pink-200 text-pink-700'}`}>
-          <ShieldCheck className="w-4 h-4" />
-        </div>
         <h2 className={`font-serif text-2xl sm:text-3xl tracking-tight font-medium ${isDarkMode ? 'text-stone-50' : 'text-stone-900'}`}>
           {f.title}
         </h2>
-        <p className={`font-sans text-xs sm:text-sm leading-normal font-light ${isDarkMode ? 'text-stone-400' : 'text-stone-500'}`}>
-          {f.subtitle}
-        </p>
       </div>
 
       {/* Accordion */}
@@ -71,7 +65,7 @@ export default function BeautyFaqs({ isDarkMode = false }: BeautyFaqsProps) {
                     exit={{ height: 0, opacity: 0 }}
                     transition={{ duration: 0.25, ease: 'easeInOut' }}
                   >
-                    <div className={`px-5 pb-5 pt-1.5 text-xs sm:text-sm font-sans leading-relaxed font-light border-t ${
+                    <div className={`px-5 pb-5 pt-1.5 text-sm leading-relaxed border-t ${
                       isDarkMode ? 'text-stone-300 border-stone-800' : 'text-stone-500 border-stone-100'
                     }`}>
                       {faq.answer}
@@ -83,13 +77,6 @@ export default function BeautyFaqs({ isDarkMode = false }: BeautyFaqsProps) {
           );
         })}
       </div>
-
-      {/* Tip footer */}
-      <div className="flex items-center justify-center space-x-2 text-[11px] text-stone-400 font-sans italic max-w-md mx-auto text-center">
-        <Heart className="w-3.5 h-3.5 text-pink-600 shrink-0 fill-pink-500/10" />
-        <span>{f.tip}</span>
-      </div>
-
     </div>
   );
 }

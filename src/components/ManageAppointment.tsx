@@ -98,18 +98,22 @@ export default function ManageAppointment({ isDarkMode = false, onRescheduleStar
           {appointments.map((app) => {
             const canReschedule = hoursUntil(labelToKey(app.date), app.timeSlot) >= RESCHEDULE_NOTICE_HOURS;
             const style = t.services.items[app.style.id as keyof typeof t.services.items]?.name ?? app.style.name;
+            const option = app.selectedServiceOption
+              && (t.services.optionLabels[app.selectedServiceOption.id as keyof typeof t.services.optionLabels] ?? app.selectedServiceOption.label);
+            const deposit = app.depositAmount ?? 25;
             return (
               <div key={app.id} className={`p-5 rounded-xl border ${isDarkMode ? 'bg-[#0c0a09] border-stone-800' : 'bg-stone-50 border-stone-200'}`}>
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div>
-                    <h4 className={`font-bold ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>{style}</h4>
+                    <h4 className={`font-bold ${isDarkMode ? 'text-stone-100' : 'text-stone-900'}`}>{style}{option && ` – ${option}`}{app.wantsWispySet && ' + Wispy'}</h4>
                     <div className={`mt-2 space-y-1 text-sm ${isDarkMode ? 'text-stone-400' : 'text-stone-600'}`}>
                       <p className="flex items-center space-x-2"><Calendar className="w-3.5 h-3.5" /> <span>{showDate(app.date, lang)}</span></p>
                       <p className="flex items-center space-x-2"><Clock className="w-3.5 h-3.5" /> <span>{showTime(app.timeSlot, lang)}</span></p>
+                      <p>{t.booking.leftToPay}: <span className="font-semibold text-pink-500">{showMoney(Math.max(0, app.totalPrice - deposit), lang)}</span></p>
                       {app.address && <p>{app.address}</p>}
                       {app.payTo && (
                         <div className="pt-2 space-y-1">
-                          <p className="font-semibold text-amber-500">{t.booking.payTitle(showMoney(app.depositAmount ?? 25, lang))}</p>
+                          <p className="font-semibold text-amber-500">{t.booking.payTitle(showMoney(deposit, lang))}</p>
                           <p>{t.booking.payTo}: <span className="font-semibold break-all select-all">{app.payTo}</span></p>
                           <p>{t.booking.payMessage}: <span className="font-semibold select-all">{app.id}</span></p>
                         </div>
@@ -121,19 +125,19 @@ export default function ManageAppointment({ isDarkMode = false, onRescheduleStar
                     {canReschedule ? (
                       <button
                         onClick={() => onRescheduleStart(app)}
-                        className="px-4 py-2.5 rounded-lg bg-pink-600 hover:bg-pink-700 text-white text-[11px] font-bold tracking-widest uppercase transition-colors cursor-pointer"
+                        className="px-4 py-2.5 rounded-lg bg-pink-600 hover:bg-pink-700 text-white text-xs font-bold tracking-widest uppercase transition-colors cursor-pointer"
                       >
                         {m.reschedule}
                       </button>
                     ) : (
-                      <div className="px-4 py-2 rounded-lg bg-orange-500/10 text-orange-500 border border-orange-500/20 text-[11px] font-bold flex items-center justify-center gap-1.5">
+                      <div className="px-4 py-2 rounded-lg bg-orange-500/10 text-orange-500 border border-orange-500/20 text-xs font-bold flex items-center justify-center gap-1.5">
                         <AlertTriangle className="w-3 h-3" /> {m.under24}
                       </div>
                     )}
                     <button
                       onClick={() => handleCancel(app)}
                       disabled={cancellingId === app.id}
-                      className="px-4 py-2.5 rounded-lg bg-stone-200 hover:bg-red-500 hover:text-white text-stone-600 dark:bg-stone-800 dark:text-stone-400 dark:hover:bg-red-500 dark:hover:text-white text-[11px] font-bold tracking-widest uppercase transition-colors cursor-pointer disabled:opacity-50"
+                      className="px-4 py-2.5 rounded-lg bg-stone-200 hover:bg-red-500 hover:text-white text-stone-600 dark:bg-stone-800 dark:text-stone-400 dark:hover:bg-red-500 dark:hover:text-white text-xs font-bold tracking-widest uppercase transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {cancellingId === app.id ? m.cancelling : m.cancel}
                     </button>

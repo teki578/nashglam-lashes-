@@ -25,3 +25,87 @@
   .animate-marquee { animation: none; }
   html { scroll-behavior: auto; }
 }
+
+/* Seasonal themes: the whole site uses the pink palette, so swapping it recolours
+   everything. Amber and orange use a darker button shade so white text stays readable. */
+[data-theme='newyear'] {
+  --color-pink-50: var(--color-amber-50);
+  --color-pink-100: var(--color-amber-100);
+  --color-pink-200: var(--color-amber-200);
+  --color-pink-300: var(--color-amber-300);
+  --color-pink-400: var(--color-amber-400);
+  --color-pink-500: var(--color-amber-500);
+  --color-pink-600: var(--color-amber-700);
+  --color-pink-700: var(--color-amber-800);
+  --color-pink-800: var(--color-amber-900);
+  --color-pink-900: var(--color-amber-900);
+  --color-pink-950: var(--color-amber-950);
+}
+[data-theme='valentine'] {
+  --color-pink-50: var(--color-rose-50);
+  --color-pink-100: var(--color-rose-100);
+  --color-pink-200: var(--color-rose-200);
+  --color-pink-300: var(--color-rose-300);
+  --color-pink-400: var(--color-rose-400);
+  --color-pink-500: var(--color-rose-500);
+  --color-pink-600: var(--color-rose-600);
+  --color-pink-700: var(--color-rose-700);
+  --color-pink-800: var(--color-rose-800);
+  --color-pink-900: var(--color-rose-900);
+  --color-pink-950: var(--color-rose-950);
+}
+[data-theme='spring'] {
+  --color-pink-50: var(--color-violet-50);
+  --color-pink-100: var(--color-violet-100);
+  --color-pink-200: var(--color-violet-200);
+  --color-pink-300: var(--color-violet-300);
+  --color-pink-400: var(--color-violet-400);
+  --color-pink-500: var(--color-violet-500);
+  --color-pink-600: var(--color-violet-600);
+  --color-pink-700: var(--color-violet-700);
+  --color-pink-800: var(--color-violet-800);
+  --color-pink-900: var(--color-violet-900);
+  --color-pink-950: var(--color-violet-950);
+}
+[data-theme='halloween'] {
+  --color-pink-50: var(--color-orange-50);
+  --color-pink-100: var(--color-orange-100);
+  --color-pink-200: var(--color-orange-200);
+  --color-pink-300: var(--color-orange-300);
+  --color-pink-400: var(--color-orange-400);
+  --color-pink-500: var(--color-orange-500);
+  --color-pink-600: var(--color-orange-700);
+  --color-pink-700: var(--color-orange-800);
+  --color-pink-800: var(--color-orange-900);
+  --color-pink-900: var(--color-orange-900);
+  --color-pink-950: var(--color-orange-950);
+}
+[data-theme='christmas'] {
+  --color-pink-50: var(--color-red-50);
+  --color-pink-100: var(--color-red-100);
+  --color-pink-200: var(--color-red-200);
+  --color-pink-300: var(--color-red-300);
+  --color-pink-400: var(--color-red-400);
+  --color-pink-500: var(--color-red-500);
+  --color-pink-600: var(--color-red-600);
+  --color-pink-700: var(--color-red-700);
+  --color-pink-800: var(--color-red-800);
+  --color-pink-900: var(--color-red-900);
+  --color-pink-950: var(--color-red-950);
+}
+
+@keyframes theme-fall {
+  from { transform: translateY(-10vh) rotate(0deg); }
+  to { transform: translateY(110vh) rotate(200deg); }
+}
+
+.theme-falling span {
+  position: absolute;
+  top: 0;
+  opacity: 0.6;
+  animation: theme-fall linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-falling { display: none; }
+}

@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { quote } from '../../shared/catalog.js';
 import { getSlots, isValidKey, keyToLabel, labelToKey, normalizeSettings, overlaps } from '../../shared/schedule.js';
 import { db } from './clients.js';
+import { normalizeTheme } from '../../shared/themes.js';
 import { ApiError } from './http.js';
 
 export const AWAITING_DEPOSIT = 'awaiting-deposit';
@@ -18,6 +19,11 @@ export function newBookingId() {
 export async function getSettings() {
   const snap = await db().doc('settings/availability').get();
   return normalizeSettings(snap.data());
+}
+
+export async function getTheme() {
+  const snap = await db().doc('settings/theme').get();
+  return normalizeTheme(snap.data()?.id);
 }
 
 /** Booked times only: no names, emails or phone numbers. */

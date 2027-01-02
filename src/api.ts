@@ -1,5 +1,6 @@
 import type { Appointment, Review } from './types';
 import type { Busy, Settings } from '../shared/schedule.js';
+import type { ThemeId } from '../shared/themes.js';
 
 export class ApiError extends Error {}
 
@@ -35,7 +36,7 @@ export interface BookingResult {
 type Identity = { email: string; phone: string };
 
 export const api = {
-  availability: () => call<{ settings: Settings; busy: Busy[] }>('availability'),
+  availability: () => call<{ settings: Settings; busy: Busy[]; theme: ThemeId }>('availability'),
   book: (b: BookingRequest & Identity & { name: string; notes: string; lang: string }) =>
     call<BookingResult>('create-booking', b),
   lookup: (who: Identity) => call<{ appointments: Appointment[] }>('manage-booking', { action: 'lookup', ...who }),

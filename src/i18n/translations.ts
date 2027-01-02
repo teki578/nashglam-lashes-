@@ -184,6 +184,16 @@ export const translations = {
     },
 
     // ── FAQs ─────────────────────────────────────────────────────────────────
+    // Seasonal themes: replaces the banner and the line above the title
+    greetings: {
+      normal: '',
+      newyear: 'Happy New Year from NashGlam Lashes!',
+      valentine: 'Happy Valentine\'s Day from NashGlam Lashes!',
+      spring: 'Happy spring from NashGlam Lashes!',
+      halloween: 'Happy Halloween from NashGlam Lashes!',
+      christmas: 'Merry Christmas from NashGlam Lashes!',
+    },
+
     faqs: {
       title: 'Lash Safety & Maintenance Guide',
       subtitle:
@@ -484,6 +494,16 @@ export const translations = {
       thankYou: 'Merci, belle! Votre avis a été reçu et apparaîtra ici dès que Nash l\'aura approuvé.',
       errorName: 'Veuillez fournir votre nom pour soumettre votre avis.',
       errorText: 'Veuillez rédiger un avis détaillé (au moins 10 caractères) sur votre expérience.',
+    },
+
+    // Seasonal themes: replaces the banner and the line above the title
+    greetings: {
+      normal: '',
+      newyear: 'NashGlam Lashes vous souhaite une bonne année!',
+      valentine: 'NashGlam Lashes vous souhaite une joyeuse Saint-Valentin!',
+      spring: 'NashGlam Lashes vous souhaite un beau printemps!',
+      halloween: 'NashGlam Lashes vous souhaite une joyeuse Halloween!',
+      christmas: 'NashGlam Lashes vous souhaite un joyeux Noël!',
     },
 
     faqs: {

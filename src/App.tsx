@@ -6,6 +6,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Check, CheckCircle2, Clock, Instagram, MapPin, Sparkles } from 'lucide-react';
 import { DEFAULT_SETTINGS, type Busy, type Settings } from '../shared/schedule.js';
+import { normalizeTheme, type ThemeId } from '../shared/themes.js';
 import { api, errorCode } from './api';
 import BeautyFaqs from './components/BeautyFaqs';
 import BookingForm from './components/BookingForm';
@@ -15,6 +16,7 @@ import Header from './components/Header';
 import ManageAppointment from './components/ManageAppointment';
 import Policies from './components/Policies';
 import ServicesMenu from './components/ServicesMenu';
+import ThemeDecorations from './components/ThemeDecorations';
 import { LASH_PRODUCTS } from './data';
 import { hoursLines, showMoney } from './format';
 import { useLanguage } from './i18n/LanguageContext';
@@ -24,6 +26,12 @@ import cleanKitImg from './assets/images/lash_clean_kit_new.webp';
 const AdminPanel = lazy(() => import('./components/AdminPanel'));
 
 const CLEAN_KIT_PRICE = 20;
+
+// Remembered so a returning visitor does not see the normal colours flash first.
+const THEME_KEY = 'nashglam-theme';
+const savedTheme = () => {
+  try { return normalizeTheme(localStorage.getItem(THEME_KEY)); } catch { return 'normal'; }
+};
 
 const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
 
@@ -38,6 +46,13 @@ export default function App() {
     document.documentElement.classList.toggle('dark', isDarkMode);
   }, [isDarkMode]);
 
+  const [theme, setTheme] = useState<ThemeId>(savedTheme);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem(THEME_KEY, theme); } catch { /* storage is blocked */ }
+  }, [theme]);
+  const greeting = t.greetings[theme];
+
   // Opening hours and taken times
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [busy, setBusy] = useState<Busy[] | null>(null);
@@ -47,6 +62,7 @@ export default function App() {
       const data = await api.availability();
       setSettings(data.settings);
       setBusy(data.busy);
+      setTheme(normalizeTheme(data.theme));
       setAvailabilityCode(null);
     } catch (err) {
       setAvailabilityCode(errorCode(err));
@@ -94,13 +110,13 @@ export default function App() {
     }`}>
       
       {/* 1. BRAND HEADER */}
-      <Header onScrollTo={scrollTo} isDarkMode={isDarkMode} onToggleDarkMode={() => setIsDarkMode(!isDarkMode)} />
+      <Header greeting={greeting} onScrollTo={scrollTo} isDarkMode={isDarkMode} onToggleDarkMode={() => setIsDarkMode(!isDarkMode)} />
 
       <main className={`flex-1 ${isDarkMode ? 'bg-stone-900 text-stone-100' : 'bg-stone-50 text-stone-900'}`}>  
         {showAdmin && (
           <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
             <Suspense fallback={null}>
-              <AdminPanel isDarkMode={isDarkMode} onClose={closeAdmin} />
+              <AdminPanel isDarkMode={isDarkMode} onClose={closeAdmin} onThemeChange={setTheme} />
             </Suspense>
           </section>
         )}
@@ -123,13 +139,15 @@ export default function App() {
              <div className="absolute inset-0 bg-stone-950/60 z-10" />
           </div>
           
+          <ThemeDecorations theme={theme} />
+
           {/* Foreground Text Elements */}
           <div className="relative z-20 w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center flex flex-col items-center justify-center space-y-8">
              
              {/* Premium tag */}
              <div className="inline-flex items-center justify-center space-x-2 py-1.5 px-4 rounded-full border border-stone-500/30 bg-stone-900/40 backdrop-blur-md text-xs font-mono font-medium tracking-widest text-stone-300 shadow-xl">
                 <Sparkles className="w-3.5 h-3.5 text-stone-400" />
-                <span className="uppercase">{hero.tag}</span>
+                <span className="uppercase">{greeting || hero.tag}</span>
              </div>
              
              {/* Grand Title */}

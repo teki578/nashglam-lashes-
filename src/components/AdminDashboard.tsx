@@ -4,15 +4,21 @@ import { collection, doc, setDoc, onSnapshot, updateDoc, deleteDoc } from 'fireb
 import { signOut } from 'firebase/auth';
 import { Check, Clock, LogOut, Save, Settings, Star, Trash2, User } from 'lucide-react';
 import { DEFAULT_SETTINGS, labelToKey, normalizeSettings, parseTime, toUtcMs, type Settings as AvailabilitySettings } from '../../shared/schedule.js';
+import { normalizeTheme, type ThemeId } from '../../shared/themes.js';
 import { Appointment, Review } from '../types';
 import MonthAvailability from './MonthAvailability';
+import ThemePicker from './ThemePicker';
 
 const startOf = (a: Appointment) => toUtcMs(labelToKey(a.date), parseTime(a.timeSlot)) || 0;
 
-export default function AdminDashboard({ isDarkMode = false }: { isDarkMode?: boolean }) {
+export default function AdminDashboard({ isDarkMode = false, onThemeChange }: {
+  isDarkMode?: boolean;
+  onThemeChange: (theme: ThemeId) => void;
+}) {
   const [settings, setSettings] = useState<AvailabilitySettings>(DEFAULT_SETTINGS);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [theme, setTheme] = useState<ThemeId | null>(null); // null until loaded
   const [showPast, setShowPast] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -29,6 +35,12 @@ export default function AdminDashboard({ isDarkMode = false }: { isDarkMode?: bo
       onSnapshot(doc(db, 'settings', 'availability'), (snap) => {
         setSettings(normalizeSettings(snap.data()));
         setLoaded(true);
+      }, fail),
+      // Kept apart from the hours so switching theme never touches unsaved hours.
+      onSnapshot(doc(db, 'settings', 'theme'), (snap) => {
+        const saved = normalizeTheme(snap.data()?.id);
+        setTheme(saved);
+        onThemeChange(saved); // show it on this page right away
       }, fail),
       onSnapshot(collection(db, 'appointments'), (snap) => {
         setAppointments(snap.docs.map((d) => ({ ...d.data(), id: d.id }) as Appointment));
@@ -148,6 +160,12 @@ export default function AdminDashboard({ isDarkMode = false }: { isDarkMode?: bo
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <ThemePicker
+          theme={theme ?? 'normal'}
+          disabled={!theme}
+          onPick={(id) => run(setDoc(doc(db, 'settings', 'theme'), { id }), 'Theme updated!')}
+          isDarkMode={isDarkMode}
+        />
         {/* Weekly Hours */}
         <div className="space-y-4">
           <div className="flex items-center space-x-2 pb-2 border-b border-dashed border-stone-800/20 dark:border-stone-800/60">

@@ -8,12 +8,13 @@ import { Sparkles, Menu, X, Sun, Moon } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 
 interface HeaderProps {
+  greeting: string; // seasonal message, empty for the normal look
   onScrollTo: (elementId: string) => void;
   isDarkMode: boolean;
   onToggleDarkMode: () => void;
 }
 
-export default function Header({ onScrollTo, isDarkMode, onToggleDarkMode }: HeaderProps) {
+export default function Header({ greeting, onScrollTo, isDarkMode, onToggleDarkMode }: HeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const { lang, setLang, t } = useLanguage();
   const h = t.header;
@@ -149,7 +150,7 @@ export default function Header({ onScrollTo, isDarkMode, onToggleDarkMode }: Hea
           <div className="animate-marquee flex items-center space-x-12 sm:space-x-16">
             <span className="flex items-center gap-1.5 font-mono shrink-0">
               <Sparkles className="w-3.5 h-3.5 animate-pulse text-pink-500" />
-              {h.marquee1}
+              {greeting || h.marquee1}
             </span>
             <span className="flex items-center gap-1.5 font-mono shrink-0">
               <Sparkles className="w-3.5 h-3.5 animate-pulse text-pink-500" />
@@ -158,7 +159,7 @@ export default function Header({ onScrollTo, isDarkMode, onToggleDarkMode }: Hea
             {/* Duplicate for seamless loop */}
             <span className="flex items-center gap-1.5 font-mono shrink-0">
               <Sparkles className="w-3.5 h-3.5 animate-pulse text-pink-500" />
-              {h.marquee1}
+              {greeting || h.marquee1}
             </span>
             <span className="flex items-center gap-1.5 font-mono shrink-0">
               <Sparkles className="w-3.5 h-3.5 animate-pulse text-pink-500" />

@@ -20,6 +20,16 @@ Open `/#admin` (or click the copyright line three times) and sign in. Set openin
 
 A new booking holds the time as *Awaiting deposit*. When the e-Transfer arrives (the client writes the booking number in the message), press **Deposit received**. That confirms the booking and lets the client see the studio address. If the money never comes, press **Cancel** to free the time.
 
+### Booking alerts for the lash tech
+
+Every new, moved or cancelled online booking, and every deposit confirmed automatically, can be emailed to the lash tech.
+
+1. Create a free account at <https://resend.com> **with the email address that should get the alerts**.
+2. Create an API key there with *Sending access*.
+3. In Vercel, add `RESEND_API_KEY` (the key) and `OWNER_EMAIL` (that same address), then redeploy.
+
+To email clients as well, verify the domain in Resend and add `EMAIL_FROM`.
+
 ### Automatic deposit confirmation (Gmail)
 
 `scripts/gmail-deposits.gs` checks Gmail every 5 minutes for Interac deposit emails and confirms the matching booking. Requirements: e-Transfer emails arrive in that Gmail account, and **Autodeposit** is on at the bank.

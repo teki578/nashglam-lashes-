@@ -37,7 +37,7 @@ export default function Header({ greeting, onScrollTo, isDarkMode, onToggleDarkM
             
             {/* Brand Logo */}
             <div className="flex items-center space-x-2">
-              <span className={`font-serif text-lg sm:text-2xl tracking-widest font-medium transition-colors ${
+              <span className={`font-serif text-base sm:text-2xl tracking-wide sm:tracking-widest whitespace-nowrap font-medium transition-colors ${
                 isDarkMode ? 'text-stone-100' : 'text-stone-900'
               }`}>
                 {h.brand} <span className="font-light italic text-pink-500">{h.brandAccent}</span>
@@ -57,7 +57,7 @@ export default function Header({ greeting, onScrollTo, isDarkMode, onToggleDarkM
             <div className="flex items-center space-x-2 sm:space-x-3">
 
               {/* EN / FR language toggle */}
-              <div className={`flex items-center rounded-full border overflow-hidden text-[11px] font-mono font-bold tracking-widest transition-colors ${
+              <div className={`flex items-center rounded-full border overflow-hidden text-xs font-mono font-bold tracking-widest transition-colors ${
                 isDarkMode ? 'border-stone-800 bg-stone-900' : 'border-stone-200 bg-white'
               }`}>
                 <button
@@ -141,7 +141,7 @@ export default function Header({ greeting, onScrollTo, isDarkMode, onToggleDarkM
       </header>
 
       {/* Marquee banner */}
-      <div className={`w-full overflow-hidden text-[10px] sm:text-[11px] uppercase tracking-wider font-semibold py-2.5 transition-colors duration-300 ${
+      <div className={`w-full overflow-hidden text-xs uppercase tracking-wider font-semibold py-2.5 transition-colors duration-300 ${
         isDarkMode 
           ? 'bg-stone-900 border-b border-stone-800 text-pink-400' 
           : 'bg-stone-900 border-b border-stone-900 text-stone-100'

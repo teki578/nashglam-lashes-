@@ -14,10 +14,10 @@ const options = ([full, w1, w2, w3, w4]) => [
 ];
 
 export const SERVICES = [
-  { id: 'lash_classic', name: 'Classic', durationMin: 110, options: options([90, 45, 55, 70, 80]) },
-  { id: 'lash_hybrid', name: 'Hybrid', durationMin: 130, options: options([95, 50, 65, 75, 85]) },
-  { id: 'lash_wetset', name: 'Wet Set', durationMin: 130, options: options([95, 50, 65, 75, 85]) },
-  { id: 'lash_volume', name: 'Volume', durationMin: 150, options: options([105, 55, 70, 85, 95]) },
+  { id: 'lash_classic', name: 'Classic', durationMin: 110, options: options([90, 40, 55, 65, 75]) },
+  { id: 'lash_hybrid', name: 'Hybrid', durationMin: 130, options: options([95, 45, 60, 70, 80]) },
+  { id: 'lash_wetset', name: 'Wet Set', durationMin: 130, options: options([95, 45, 60, 70, 80]) },
+  { id: 'lash_volume', name: 'Volume', durationMin: 150, options: options([105, 50, 65, 75, 90]) },
 ];
 
 /**

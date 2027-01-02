@@ -41,7 +41,17 @@ test('bad settings fall back to safe values', () => {
 });
 
 test('prices come from the catalog', () => {
-  assert.equal(quote('lash_volume', 'refill_2w', true).total, 75);
+  // Full set, then 1, 2, 3 and 4 week refills.
+  const table = {
+    lash_classic: [90, 40, 55, 65, 75],
+    lash_hybrid: [95, 45, 60, 70, 80],
+    lash_wetset: [95, 45, 60, 70, 80],
+    lash_volume: [105, 50, 65, 75, 90],
+  };
+  for (const [id, prices] of Object.entries(table)) {
+    assert.deepEqual(['full', 'refill_1w', 'refill_2w', 'refill_3w', 'refill_4w'].map((o) => quote(id, o, false).total), prices);
+  }
+  assert.equal(quote('lash_volume', 'refill_2w', true).total, 70);
   assert.equal(quote('lash_volume', 'free', false), null);
 });
 

@@ -1,45 +1,37 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {pathToFileURL} from 'url';
+import {defineConfig, loadEnv} from 'vite';
 
-export default defineConfig(() => {
+export default defineConfig(({mode, command}) => {
+  // Give the local API the private keys from .env.local (never sent to the browser).
+  if (command === 'serve') Object.assign(process.env, {...loadEnv(mode, process.cwd(), ''), ...process.env});
   return {
     plugins: [
       react(),
       tailwindcss(),
       {
-        name: 'vercel-api-mock',
+        // Runs the Vercel functions in /api during local development.
+        name: 'local-api',
         configureServer(server) {
-          server.middlewares.use('/api/create-payment-intent', async (req, res, next) => {
+          server.middlewares.use('/api', async (req, res, next) => {
+            const name = (req.url ?? '').split('?')[0].slice(1);
+            if (!/^[a-z-]+$/.test(name)) return next();
             try {
-              const modulePath = path.join(process.cwd(), 'api', 'create-payment-intent.js');
-              const fileUrl = 'file://' + modulePath.replace(/\\/g, '/') + '?t=' + Date.now();
-              const handler = await import(/* @vite-ignore */ fileUrl);
-
-              if (req.method === 'POST') {
-                let body = '';
-                req.on('data', chunk => { body += chunk.toString(); });
-                req.on('end', async () => {
-                  try {
-                    if (body) (req as any).body = JSON.parse(body);
-                  } catch (e) {
-                    res.statusCode = 400;
-                    return res.end(JSON.stringify({ error: 'Invalid JSON' }));
-                  }
-                  await handler.default(req, res);
-                });
-              } else {
-                await handler.default(req, res);
-              }
-            } catch (err: any) {
-              console.error('API Error:', err);
+              let body = '';
+              for await (const chunk of req) body += chunk;
+              (req as any).body = body ? JSON.parse(body) : undefined;
+              const handler = await import(/* @vite-ignore */ pathToFileURL(path.resolve('api', `${name}.js`)).href);
+              await handler.default(req, res);
+            } catch (err) {
+              console.error('API error:', err);
               res.statusCode = 500;
-              res.end(JSON.stringify({ error: err.message }));
+              res.end(JSON.stringify({ error: 'server_error' }));
             }
           });
-        }
-      }
+        },
+      },
     ],
     resolve: {
       alias: {

@@ -46,40 +46,31 @@ export interface LashProduct {
   serviceOptions?: ServiceOption[];
 }
 
-export interface LashArtist {
-  id: string;
-  name: string;
-  avatar: string;
-  specialty: string;
-  rating: number;
-  bio: string;
-}
-
-export interface TimeSlot {
-  time: string;
-  available: boolean;
-}
-
-export interface CartItem {
-  id: string; // unique item id (composite of product + selections)
-  product: LashProduct;
-  selectedCurl: string;
-  selectedLength: string;
-  quantity: number;
-  isServiceInstance?: boolean; // True if it's an appointment booking
-}
-
+/** A booking as the website and the admin dashboard see it. */
 export interface Appointment {
   id: string;
-  style: LashProduct;
-  selectedServiceOption?: ServiceOption;
+  style: { id: string; name: string; durationMin: number };
+  selectedServiceOption?: ServiceOption | null;
   wantsWispySet?: boolean;
-  artist: LashArtist;
-  date: string;
-  timeSlot: string;
+  date: string; // "July 10, 2026"
+  timeSlot: string; // "02:30 PM"
   customerName: string;
   customerEmail: string;
   customerPhone: string;
   totalPrice: number;
-  status?: 'confirmed' | 'cancelled' | 'no-show';
+  depositAmount?: number;
+  notes?: string;
+  address?: string | null;
+  payTo?: string | null; // e-Transfer address, only while the deposit is awaited
+  status?: 'awaiting-deposit' | 'confirmed' | 'cancelled' | 'no-show';
+}
+
+export interface Review {
+  id: string;
+  name: string;
+  rating: number;
+  text: string;
+  service: string;
+  createdAt: string;
+  status?: 'pending' | 'approved';
 }

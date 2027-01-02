@@ -1,20 +1,65 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# NashGlam Lashes
 
-# Run and deploy your AI Studio app
+Website for a private lash studio in Terrebonne, QC: services and prices, gallery, online booking with an Interac e-Transfer deposit, self-serve rescheduling, client reviews, and an owner dashboard. English and French.
 
-This contains everything you need to run your app locally.
+## Going live
 
-View your app in AI Studio: https://ai.studio/apps/c3e714bc-8b11-4a2b-8d29-6214dc92ba92
+Do these in order. Publishing the rules before the new site is live would break the old one.
 
-## Run Locally
+1. **Vercel > Settings > Environment Variables**: add the values listed in [.env.example](.env.example).
+2. **Merge and deploy** to Vercel.
+3. **Firebase console > Authentication > Users**: copy the owner's *User UID* and put it in [firestore.rules](firestore.rules) in place of `PASTE_ADMIN_UID_HERE`.
+4. **Firebase console > Firestore > Rules**: paste the contents of `firestore.rules` and publish.
+5. Make one test booking from start to finish.
 
-**Prerequisites:**  Node.js
+## Owner dashboard
 
+Open `/#admin` (or click the copyright line three times) and sign in. Set opening hours, days off and the deposit amount, see bookings with client notes, mark deposits as received, and approve reviews before they appear.
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+### Deposits
+
+A new booking holds the time as *Awaiting deposit*. When the e-Transfer arrives (the client writes the booking number in the message), press **Deposit received**. That confirms the booking and lets the client see the studio address. If the money never comes, press **Cancel** to free the time.
+
+### Automatic deposit confirmation (Gmail)
+
+`scripts/gmail-deposits.gs` checks Gmail every 5 minutes for Interac deposit emails and confirms the matching booking. Requirements: e-Transfer emails arrive in that Gmail account, and **Autodeposit** is on at the bank.
+
+1. Set `DEPOSIT_SECRET` in Vercel and redeploy.
+2. Signed in to that Gmail account, open <https://script.google.com>, create a project and paste in the script.
+3. Project Settings > Script properties: add `SITE_URL` (`https://nashglamlashes.com`) and `DEPOSIT_SECRET` (same value as Vercel).
+4. Run `checkSetup` and allow access. The log shows what it would do with recent Interac emails, without confirming anything.
+5. If the results look right, run `start`. Run `stop` to turn it off.
+
+The script emails you when a deposit needs a look: no booking number, too little money, or a cancelled booking.
+
+### If the calendar shows an error
+
+The red message ends with a short code when the site cannot reach the database. After changing a value in Vercel, redeploy before trying again.
+
+| Code | Meaning |
+| --- | --- |
+| `firebase_key_unreadable` | `FIREBASE_SERVICE_ACCOUNT` is incomplete. Paste the whole key file again, from `{` to `}`. |
+| `firebase_key_wrong_file` | That is not the service account key file. |
+| `firebase_key_wrong_project` | The key belongs to another Firebase project. |
+| `firebase_key_damaged` | The private key inside the file was changed. Paste it again. |
+| `database_7` | The key has no permission to use Firestore. |
+| `database_16` | Google refused the key. Generate a new one. |
+| `server_error` or `http_500` | Something else. Check the deployment's Logs in Vercel. |
+
+## Where things are
+
+| What | Where |
+| --- | --- |
+| Services, prices, durations | `shared/catalog.js` |
+| Booking rules (48 h notice, 3 h per appointment) | `shared/schedule.js` |
+| All text, English and French | `src/i18n/translations.ts` |
+| Server: bookings, reviews, emails | `api/` |
+
+## Development
+
+```bash
+npm install
+npm run dev     # http://localhost:3000, including the /api functions
+npm test        # schedule and price rules
+npm run lint    # type check
+```

@@ -3,13 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { createContext, useContext, useState, ReactNode } from 'react';
-import { translations, Lang } from './translations';
+import React, { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { translations, Lang, Translations } from './translations';
 
 interface LanguageContextValue {
   lang: Lang;
   setLang: (lang: Lang) => void;
-  t: typeof translations.en;
+  t: Translations;
 }
 
 const LanguageContext = createContext<LanguageContextValue>({
@@ -22,11 +22,16 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => {
     try {
       const saved = localStorage.getItem('nashglam_lang');
-      return saved === 'fr' ? 'fr' : 'en';
+      if (saved === 'fr' || saved === 'en') return saved;
+      return navigator.language.toLowerCase().startsWith('fr') ? 'fr' : 'en';
     } catch {
       return 'en';
     }
   });
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+  }, [lang]);
 
   const setLang = (l: Lang) => {
     setLangState(l);

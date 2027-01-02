@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { db, auth } from '../firebase';
 import { collection, doc, setDoc, onSnapshot, updateDoc, deleteDoc } from 'firebase/firestore';
 import { signOut } from 'firebase/auth';
-import { Calendar, Check, Clock, LogOut, Save, Settings, Star, Plus, Trash2, User } from 'lucide-react';
+import { Check, Clock, LogOut, Save, Settings, Star, Trash2, User } from 'lucide-react';
 import { DEFAULT_SETTINGS, labelToKey, normalizeSettings, parseTime, toUtcMs, type Settings as AvailabilitySettings } from '../../shared/schedule.js';
 import { Appointment, Review } from '../types';
+import MonthAvailability from './MonthAvailability';
 
 const startOf = (a: Appointment) => toUtcMs(labelToKey(a.date), parseTime(a.timeSlot)) || 0;
 
@@ -15,7 +16,6 @@ export default function AdminDashboard({ isDarkMode = false }: { isDarkMode?: bo
   const [showPast, setShowPast] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [newBlockedDate, setNewBlockedDate] = useState('');
   const [message, setMessage] = useState('');
 
   useEffect(() => {
@@ -73,22 +73,12 @@ export default function AdminDashboard({ isDarkMode = false }: { isDarkMode?: bo
   const past = byStart.filter((x) => !upcoming.includes(x)).reverse();
   const shown = showPast ? past : upcoming;
 
-  const handleAddBlockedDate = () => {
-    if (!newBlockedDate) return;
-    if (settings.blockedDates.includes(newBlockedDate)) return;
-    setSettings(prev => ({
-      ...prev,
-      blockedDates: [...prev.blockedDates, newBlockedDate].sort()
-    }));
-    setNewBlockedDate('');
-  };
-
-  const handleRemoveBlockedDate = (date: string) => {
-    setSettings(prev => ({
-      ...prev,
-      blockedDates: prev.blockedDates.filter(d => d !== date)
-    }));
-  };
+  const bookings: Record<string, number> = {};
+  for (const x of upcoming) {
+    if (x.status === 'cancelled' || x.status === 'no-show') continue;
+    const key = labelToKey(x.date);
+    bookings[key] = (bookings[key] ?? 0) + 1;
+  }
 
   const handleToggleDay = (dayIndex: number) => {
     setSettings(prev => ({
@@ -205,49 +195,7 @@ export default function AdminDashboard({ isDarkMode = false }: { isDarkMode?: bo
           </div>
         </div>
 
-        {/* Blocked Dates */}
         <div className="space-y-4">
-          <div className="flex items-center space-x-2 pb-2 border-b border-dashed border-stone-800/20 dark:border-stone-800/60">
-            <Calendar className="w-4 h-4 text-pink-500" />
-            <h3 className={`text-sm font-bold tracking-widest uppercase ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>Blocked Dates (Time Off)</h3>
-          </div>
-          
-          <div className="flex items-center space-x-2">
-            <input 
-              type="date" 
-              value={newBlockedDate}
-              onChange={(e) => setNewBlockedDate(e.target.value)}
-              className={`flex-1 px-3 py-2 text-sm border rounded-xl outline-none focus:border-pink-500 ${isDarkMode ? 'bg-stone-900 border-stone-800 text-stone-200' : 'bg-white border-stone-200 text-stone-800'}`}
-            />
-            <button 
-              onClick={handleAddBlockedDate}
-              disabled={!newBlockedDate}
-              className="p-2.5 bg-pink-600 hover:bg-pink-700 text-white rounded-xl transition-colors disabled:opacity-50"
-            >
-              <Plus className="w-4 h-4" />
-            </button>
-          </div>
-
-          <div className={`p-4 rounded-xl border min-h-[200px] max-h-[350px] overflow-y-auto ${isDarkMode ? 'bg-stone-900/50 border-stone-800' : 'bg-stone-50 border-stone-100'}`}>
-            {settings.blockedDates.length === 0 ? (
-              <p className="text-xs font-mono text-stone-500 text-center mt-4">No specific dates are currently blocked off.</p>
-            ) : (
-              <div className="flex flex-col space-y-2">
-                {settings.blockedDates.map(date => (
-                  <div key={date} className={`flex items-center justify-between p-2.5 rounded-lg border ${isDarkMode ? 'bg-stone-950 border-stone-800' : 'bg-white border-stone-200'}`}>
-                    <span className={`text-sm font-mono ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>{new Date(date + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
-                    <button 
-                      onClick={() => handleRemoveBlockedDate(date)}
-                      className="p-1.5 text-stone-400 hover:text-red-500 hover:bg-red-500/10 rounded-lg transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
           {/* Deposit Settings */}
           <div className={`p-5 sm:p-6 rounded-2xl border ${isDarkMode ? 'bg-stone-900 border-stone-800' : 'bg-stone-50 border-stone-200'}`}>
             <div className="flex items-center space-x-2 mb-4">
@@ -273,6 +221,18 @@ export default function AdminDashboard({ isDarkMode = false }: { isDarkMode?: bo
             </div>
           </div>
         </div>
+        <MonthAvailability settings={settings} onChange={setSettings} bookings={bookings} isDarkMode={isDarkMode}>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              onClick={handleSave}
+              disabled={saving || !loaded}
+              className="flex items-center gap-2 px-5 py-2.5 bg-pink-600 hover:bg-pink-700 text-white text-xs font-bold rounded-xl cursor-pointer disabled:opacity-50"
+            >
+              <Save className="w-4 h-4" /> {saving ? 'Saving...' : 'Save Changes'}
+            </button>
+            {message && <span role="status" className={`text-sm font-semibold ${message.includes('Error') ? 'text-red-500' : 'text-green-500'}`}>{message}</span>}
+          </div>
+        </MonthAvailability>
         {/* Upcoming Appointments */}
         <div className="lg:col-span-2 mt-4 border-t border-dashed border-stone-800/20 dark:border-stone-800/60 pt-8">
           <div className="flex items-center space-x-2 pb-4">

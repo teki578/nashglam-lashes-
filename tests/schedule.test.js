@@ -44,3 +44,13 @@ test('prices come from the catalog', () => {
   assert.equal(quote('lash_volume', 'refill_2w', true).total, 75);
   assert.equal(quote('lash_volume', 'free', false), null);
 });
+
+test('hours for one date win over weekly hours, and a blocked date wins over both', () => {
+  const dateHours = { '2026-07-10': { open: true, start: '12:00', end: '13:00' }, '2026-07-11': { open: true, start: '10:00', end: '11:00' } };
+  const settings = { ...DEFAULT_SETTINGS, dateHours };
+  const times = (key, s = settings) => getSlots(key, s, [], Date.UTC(2026, 6, 1)).map((x) => x.time);
+  assert.deepEqual(times('2026-07-10'), ['12:00 PM', '12:30 PM']);
+  assert.deepEqual(times('2026-07-11'), ['10:00 AM', '10:30 AM']); // Saturday, normally closed
+  assert.deepEqual(times('2026-07-10', { ...settings, blockedDates: ['2026-07-10'] }), []);
+  assert.deepEqual(normalizeSettings({}).dateHours, {});
+});
